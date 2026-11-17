@@ -1,4 +1,5 @@
 import {DirSQL} from 'dirsql'
+import {createHash} from 'node:crypto'
 import {readFileSync,statSync} from 'node:fs'
 import {basename, relative, resolve} from 'node:path'
 
@@ -71,9 +72,12 @@ export class ExperimentDatabase {
     const tables = schema.split(/\n\s*\n/).filter(s=>s.trim()).map(ddl=>{
       const name=ddl.match(/CREATE (?:TABLE|VIEW) (\w+)/i)[1]
       const [glob,onFile]=sources[name] ?? ['',()=>[]]
+      // DirSQL reruns view DDL on warm opens and leaves views behind on cache rebuilds.
+      if(/^CREATE VIEW /i.test(ddl.trim()))ddl=`DROP VIEW IF EXISTS ${name};\n${ddl}`
       return {name,ddl,glob,onFile}
     })
-    this.db = new DirSQL({root:this.root,noIgnore:true,tables,ignore:['**/src/**']})
+    const persistPath = `/tmp/viewer-dirsql-${createHash('sha256').update(this.root).digest('hex')}.db`
+    this.db = new DirSQL({root:this.root,persist:true,persistPath,noIgnore:true,tables,ignore:['**/src/**']})
     this.pending = Promise.resolve()
   }
   // The native connection is shared; serialize statements as in Database.py.
