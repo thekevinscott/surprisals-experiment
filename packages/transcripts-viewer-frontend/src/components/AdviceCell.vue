@@ -1,9 +1,10 @@
 <script setup>
 import {computed, ref, watch, onUnmounted} from 'vue'
+import RunTranscriptButton from './RunTranscriptButton.vue'
 import TokenText from './TokenText.vue'
 import AdviceScrubber from './AdviceScrubber.vue'
 import {queryJson} from '../utils/query-json.js'
-const props = defineProps({runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array})
+const props = defineProps({runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array, transcripts:Array})
 const selected = ref(0), history = ref(null), error = ref('')
 const measurement = ref(null), tallest = ref(null), trajectoryOpen = ref(false)
 let pending, controller
@@ -25,7 +26,7 @@ async function activate() {
   return pending
 }
 const current = computed(() => history.value === null
-  ? {best_advice:props.score, content:props.content, tokens:props.tokens, turn:props.turn + 1}
+  ? {best_advice:props.score, content:props.content, tokens:props.tokens, transcripts:props.transcripts, turn:props.turn + 1}
   : history.value[selected.value])
 const trajectory = computed(() => {
   if (!history.value?.length) return null
@@ -49,7 +50,7 @@ watch(measurement, (element, _, cleanup) => {
 </script>
 <template>
   <div class="advice-cell">
-    <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><small class="advice-source">Turn {{ current?.turn }}</small></div>
+    <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><span class="advice-heading-end"><RunTranscriptButton v-for="item in current?.transcripts ?? []" :key="item.window" :transcript-id="item.transcript_id" :position="item.position" :title="`Window ${item.window} · U transcript`" /><small class="advice-source">Turn {{ current?.turn }}</small></span></div>
     <div class="advice-body" :style="{height: tallest == null ? 'auto' : `${tallest}px`}">
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-else class="advice-content"><TokenText v-if="surprisal" :text="current?.content" :tokens="current?.tokens" /><template v-else>{{ current?.content ?? 'No qualifying advice yet.' }}</template></p>
@@ -67,6 +68,7 @@ watch(measurement, (element, _, cleanup) => {
 <style scoped>
 .advice-cell { position:relative; min-width:0; }
 .advice-heading { display:flex; justify-content:space-between; align-items:center; }
+.advice-heading-end { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; }
 .advice-source { color:var(--viewer-muted); font-size:11px; }
 .trajectory-toggle { margin:6px 0; padding:0; border:0; background:none; color:var(--viewer-muted); cursor:pointer; }
 .trajectory { display:block; width:100%; height:60px; }
