@@ -4,10 +4,12 @@ import AdviceSolutions from './AdviceSolutions.vue'
 import Button from 'primevue/button'
 import RunTranscriptButton from './RunTranscriptButton.vue'
 import TokenText from './TokenText.vue'
+import Dialog from 'primevue/dialog'
 import AdviceScrubber from './AdviceScrubber.vue'
 import {queryJson} from '../utils/query-json.js'
-const props = defineProps({runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array, transcripts:Array, turnId:String, samples:Array})
-const selected = ref(0), history = ref(null), error = ref('')
+const props = defineProps({hidePopout:Boolean, initialHistory:Array, initialSelected:{type:Number,default:0}, runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array, transcripts:Array, turnId:String, samples:Array})
+const popoutOpen = ref(false)
+const selected = ref(props.initialSelected), history = ref(props.initialHistory ?? null), error = ref('')
 const measurement = ref(null), tallest = ref(null), trajectoryOpen = ref(false), solutionsOpen = ref(false)
 let pending, controller
 watch(() => props.runId, () => {
@@ -52,7 +54,7 @@ watch(measurement, (element, _, cleanup) => {
 </script>
 <template>
   <div class="advice-cell">
-    <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><span class="advice-heading-end"><RunTranscriptButton v-for="item in current?.transcripts ?? []" :key="item.window" :transcript-id="item.transcript_id" :position="item.position" :title="`Window ${item.window} · U transcript`" /><Button v-if="current?.turn_id" class="icon-button" text size="small" title="T solutions" aria-label="T solutions" @click.stop="solutionsOpen = true">&lt;/&gt;</Button><small class="advice-source">Turn {{ current?.turn }}</small></span></div>
+    <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><span class="advice-heading-end"><RunTranscriptButton v-for="item in current?.transcripts ?? []" :key="item.window" :transcript-id="item.transcript_id" :position="item.position" :title="`Window ${item.window} · U transcript`" /><Button v-if="current?.turn_id" class="icon-button" text size="small" title="T solutions" aria-label="T solutions" @click.stop="solutionsOpen = true">&lt;/&gt;</Button><small class="advice-source">Turn {{ current?.turn }}</small><button v-if="!hidePopout" class="popout-button" title="Pop out" aria-label="Pop out" @click.stop="popoutOpen = true">⤢</button></span></div>
     <AdviceSolutions v-if="solutionsOpen" :key="current.turn_id" :samples="current.samples" @close="solutionsOpen = false" />
     <div class="advice-body" :style="{height: tallest == null ? 'auto' : `${tallest}px`}">
       <p v-if="error" role="alert">{{ error }}</p>
@@ -66,12 +68,14 @@ watch(measurement, (element, _, cleanup) => {
       <path :d="trajectory.path" fill="none" stroke="var(--viewer-link)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
       <circle :cx="trajectory.points[selected].x" :cy="trajectory.points[selected].y" r="3" fill="var(--viewer-text)" />
     </svg>
+    <Dialog v-model:visible="popoutOpen" modal dismissable-mask header="Advice" :style="{width:'calc(100vw - 64px)', maxWidth:'1100px'}"><AdviceCell v-if="popoutOpen" v-bind="props" hide-popout :initial-history="history" :initial-selected="selected" /></Dialog>
   </div>
 </template>
 <style scoped>
 .advice-cell { position:relative; min-width:0; }
 .advice-heading { display:flex; justify-content:space-between; align-items:center; }
 .advice-heading-end { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; }
+.popout-button { border:0; background:none; color:inherit; cursor:pointer; padding:2px 4px; font-size:16px; }
 .advice-source { color:var(--viewer-muted); font-size:11px; }
 .trajectory-toggle { margin:6px 0; padding:0; border:0; background:none; color:var(--viewer-muted); cursor:pointer; }
 .trajectory { display:block; width:100%; height:60px; }
