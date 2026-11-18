@@ -105,7 +105,11 @@ function rowRole(index) {
   if (rowRoles.value[index] != null) return rowRoles.value[index]
   try { const record = JSON.parse(rowText(index)); return record.role ?? record.message?.role ?? record.type ?? 'record' } catch { return 'record' }
 }
-const roles = computed(() => [...new Set(rowRoles.value.length ? rowRoles.value : [...rows.keys()].map(rowRole))])
+const roles = computed(() => [...new Set([
+  ...(rowRoles.value.length ? rowRoles.value : [...rows.keys()].map(rowRole)),
+  ...(uView.value && reasoningRows.value.some(Boolean) ? ['reasoning'] : []),
+])])
+function partRole(index, part) { return part === 'A' ? 'reasoning' : rowRole(index) }
 function parts(index) {
   if (!uView.value) return ['']
   if (reasoningRows.value[index]) return ['A', 'B']
@@ -136,7 +140,7 @@ function measure(element) { if (element) virtualizer.value.measureElement(elemen
   <div class="transcript-loading" role="status"><span v-if="loading">Loading transcript…</span></div>
   <div class="transcript-toolbar"><span>{{ total }} records</span><div class="role-legend" aria-label="Transcript roles"><small>Roles</small><span v-for="role in roles" :key="role" :class="`message-${role}`"><i aria-hidden="true"></i>{{ role }}</span></div></div>
   <nav class="block-navigation" aria-label="Transcript blocks">
-    <template v-for="index in total" :key="index"><button v-for="part in parts(index - 1)" :key="part" :class="`message-${rowRole(index - 1)}`" :aria-label="`Jump to record ${index}${part}`" @click="jump(index - 1, part)">{{ index }}{{ part }}</button></template>
+    <template v-for="index in total" :key="index"><button v-for="part in parts(index - 1)" :key="part" :class="`message-${partRole(index - 1, part)}`" :aria-label="`Jump to record ${index}${part}`" @click="jump(index - 1, part)">{{ index }}{{ part }}</button></template>
   </nav>
   <div ref="viewport" class="virtual-transcript" tabindex="0" aria-label="Transcript rows">
     <div :style="{height: `${height}px`, position: 'relative', width: '100%'}">
@@ -144,7 +148,7 @@ function measure(element) { if (element) virtualizer.value.measureElement(elemen
         :data-transcript-row="item.index"
         :style="{position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)`}">
         <template v-if="rowText(item.index) !== null"><TranscriptMessage v-for="part in parts(item.index)" :key="part" class="transcript-record" :data-part="part"
-          :class="`message-${rowRole(item.index)}`" :label="`${item.index + 1}${part} · ${part === 'A' ? 'reasoning' : rowRole(item.index)}`"
+          :class="`message-${partRole(item.index, part)}`" :label="`${item.index + 1}${part} · ${part === 'A' ? 'reasoning' : rowRole(item.index)}`"
           :state-key="`${transcriptId}/row/${item.index}/${part}`" :text="rowText(item.index)" :u-view="uView" :part="part" /></template>
         <p v-else class="placeholder">Loading row…</p>
       </article>
@@ -153,7 +157,7 @@ function measure(element) { if (element) virtualizer.value.measureElement(elemen
   </div>
 </template>
 <style scoped>
-:is(.role-legend > span, .block-navigation button, .transcript-record) { --transcript-color:color-mix(in srgb, var(--transcript-border, var(--viewer-border)) 38%, var(--viewer-surface)); }
+:is(.role-legend > span, .block-navigation button, .transcript-record) { --transcript-color:color-mix(in srgb, var(--transcript-border, var(--viewer-border)) var(--transcript-tint, 38%), var(--viewer-surface)); }
 .role-legend { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
 .role-legend > span { display:inline-flex; align-items:center; gap:4px; }
 .role-legend i { width:10px; height:10px; background:var(--transcript-color); }
@@ -168,6 +172,8 @@ article { box-sizing: border-box; border-bottom: 1px solid var(--viewer-border);
 .message-system { --transcript-border: #a3aec0; }
 .message-user { --transcript-border: #7096cd; }
 .message-assistant { --transcript-border: #79a58b; }
+.message-reasoning { --transcript-border: #a178bf; --transcript-tint:24%; }
+.transcript-record.message-reasoning { border-left-color:var(--transcript-color); }
 .message-toolResult, .message-tool { --transcript-border: #c0a46a; }
 .row-number { font-size: 11px; color: var(--viewer-muted); }
 pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1em; font-size: 12px; }
