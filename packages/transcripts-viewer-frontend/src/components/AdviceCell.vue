@@ -10,7 +10,7 @@ import {queryJson} from '../utils/query-json.js'
 const props = defineProps({sharedHeight:Number, hidePopout:Boolean, initialHistory:Array, initialSelected:{type:Number,default:0}, runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array, transcripts:Array, turnId:String, samples:Array})
 const emit = defineEmits(['height'])
 const bodyHeight = computed(() => Math.max(tallest.value ?? 0, props.sharedHeight ?? 0) || null)
-const popoutOpen = ref(false)
+const popoutOpen = ref(false), trajectoryOpen = ref(true), hoveredPoint = ref(null)
 const selected = ref(props.initialSelected), history = ref(props.initialHistory ?? null), error = ref('')
 const contentElement = ref(null)
 const measurement = ref(null), tallest = ref(null), solutionsOpen = ref(false)
@@ -66,16 +66,28 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
 </script>
 <template>
   <div class="advice-cell" :class="{'advice-modal':hidePopout}">
-    <svg v-if="hidePopout" class="trajectory" viewBox="0 0 300 60" preserveAspectRatio="none" role="img" :aria-label="`${label}: best advice trajectory`">
-      <title>Best advice over turns 1–{{ totalTurns }}. Selected turn {{ current?.turn }}: {{ current?.best_advice }}</title>
-      <template v-if="trajectory">
-        <path :d="trajectory.path" fill="none" stroke="var(--viewer-link)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
-        <circle v-for="(point, i) in trajectory.points" :key="i" :cx="point.x" :cy="point.y" :r="i === selected ? 3 : 1.5" :fill="i === selected ? 'var(--viewer-text)' : 'var(--viewer-link)'" />
-      </template>
-    </svg>
+    <section v-if="hidePopout" class="trajectory-row">
+      <div class="trajectory-header">
+        <button class="trajectory-toggle" :aria-expanded="trajectoryOpen" @click="trajectoryOpen = !trajectoryOpen; hoveredPoint = null">{{ trajectoryOpen ? '▾' : '▸' }} Graph</button>
+        <span v-if="hoveredPoint != null" role="tooltip">Turn {{ history[hoveredPoint].turn }} · Best advice: {{ history[hoveredPoint].best_advice.toLocaleString(undefined, {maximumFractionDigits: 3}) }} {{ surprisal ? 'bits' : 'chars' }}</span>
+      </div>
+      <svg v-show="trajectoryOpen" class="trajectory" viewBox="0 0 300 60" preserveAspectRatio="none" role="group" :aria-label="`${label}: best advice trajectory`">
+        <title>Best advice over turns 1–{{ totalTurns }}. Selected turn {{ current?.turn }}: {{ current?.best_advice }}</title>
+        <template v-if="trajectory">
+          <path :d="trajectory.path" fill="none" stroke="var(--viewer-link)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+          <g v-for="(point, i) in trajectory.points" :key="i" class="trajectory-point" role="button" tabindex="0" :aria-label="`Select turn ${history[i].turn}: best advice ${history[i].best_advice} ${surprisal ? 'bits' : 'chars'}`" :aria-pressed="i === selected"
+            @mouseenter="hoveredPoint = i" @mouseleave="hoveredPoint = null" @focus="hoveredPoint = i" @blur="hoveredPoint = null"
+            @click="selected = i" @keydown.enter.prevent="selected = i" @keydown.space.prevent="selected = i">
+            <title>Turn {{ history[i].turn }} · Best advice: {{ history[i].best_advice }} {{ surprisal ? 'bits' : 'chars' }}</title>
+            <circle :cx="point.x" :cy="point.y" :r="i === selected ? 3 : 1.5" :fill="i === selected ? 'var(--viewer-text)' : 'var(--viewer-link)'" />
+            <circle :cx="point.x" :cy="point.y" r="3" fill="transparent" />
+          </g>
+        </template>
+      </svg>
+    </section>
     <div class="advice-main">
       <div class="advice-details">
-        <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><span class="advice-heading-end"><RunTranscriptButton v-for="item in current?.transcripts ?? []" :key="item.window" :transcript-id="item.transcript_id" :position="item.position" :title="`Window ${item.window} · U transcript`" /><Button v-if="current?.turn_id" class="icon-button" text size="small" title="T solutions" aria-label="T solutions" @click.stop="solutionsOpen = true">&lt;/&gt;</Button><button v-if="!hidePopout" class="popout-button" title="Pop out" aria-label="Pop out" @click.stop="openPopout">⤢</button></span></div>
+        <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><span class="advice-heading-end"><RunTranscriptButton v-for="item in current?.transcripts ?? []" :key="item.window" :transcript-id="item.transcript_id" :position="item.position" :window="item.window" :title="`Window ${item.window} · U transcript`" /><Button v-if="current?.turn_id" class="icon-button" text size="small" title="T solutions" aria-label="T solutions" @click.stop="solutionsOpen = true">&lt;/&gt;</Button><button v-if="!hidePopout" class="popout-button" title="Pop out" aria-label="Pop out" @click.stop="openPopout">⤢</button></span></div>
         <AdviceSolutions v-if="solutionsOpen" :key="current.turn_id" :samples="current.samples" @close="solutionsOpen = false" />
         <div class="advice-body" :style="{height: hidePopout || bodyHeight == null ? 'auto' : `${bodyHeight}px`}">
           <p v-if="error" role="alert">{{ error }}</p>
@@ -89,7 +101,7 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
       <AdviceScrubber v-model="selected" :turns="history?.map(point => point.turn) ?? [turn + 1]" :loaded="history !== null" :label="label" @activate="activate" />
       <small class="advice-source">Turn {{ current?.turn }}</small>
     </div>
-    <Dialog v-model:visible="popoutOpen" modal dismissable-mask header="Advice" :style="{width:'80vw', height:'80vh'}" :pt="{content:{style:{display:'flex', flex:'1', minHeight:'0', overflow:'hidden'}}}"><AdviceCell v-if="popoutOpen" v-bind="props" hide-popout :shared-height="undefined" :initial-history="history" :initial-selected="selected" /></Dialog>
+    <Dialog v-model:visible="popoutOpen" modal dismissable-mask header="Advice" :style="{width:'90vw', height:'90vh'}" :pt="{content:{style:{display:'flex', flex:'1', minHeight:'0', overflow:'hidden'}}}"><AdviceCell v-if="popoutOpen" v-bind="props" hide-popout :shared-height="undefined" :initial-history="history" :initial-selected="selected" /></Dialog>
   </div>
 </template>
 <style scoped>
@@ -99,11 +111,18 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
 .popout-button { border:0; background:none; color:inherit; cursor:pointer; padding:2px 4px; font-size:16px; }
 .advice-source { display:block; color:var(--viewer-muted); font-size:11px; }
 .advice-modal { display:flex; flex-direction:column; flex:1; min-height:0; }
-.advice-modal .trajectory { display:block; width:100%; aspect-ratio:5; flex-shrink:0; }
+.trajectory-row { flex-shrink:0; border-bottom:1px solid var(--viewer-border); padding-bottom:8px; }
+.trajectory-header { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.trajectory-toggle { border:0; padding:4px 0; background:none; color:inherit; font:inherit; cursor:pointer; }
+.trajectory-header [role="tooltip"] { font-size:12px; color:var(--viewer-muted); }
+.advice-modal .trajectory { display:block; width:100%; height:140px; }
+.trajectory-point { cursor:pointer; }
+.trajectory-point:focus-visible { outline:1px solid var(--viewer-link); }
 .advice-modal .advice-main { display:flex; flex:1; min-height:0; }
 .advice-modal .advice-details, .advice-empty-column { flex:1; min-width:0; }
-.advice-modal .advice-details { overflow:auto; }
-.advice-modal .advice-slider-row { flex-shrink:0; }
+.advice-modal .advice-details { overflow:auto; border-right:1px solid var(--viewer-border); }
+.advice-modal .advice-details, .advice-modal .advice-empty-column { box-sizing:border-box; padding:8px; }
+.advice-modal .advice-slider-row { flex-shrink:0; border-top:1px solid var(--viewer-border); padding:8px 0 0; }
 .advice-body { box-sizing:content-box; transition:height 200ms ease; }
 .advice-content { font-family:ui-monospace, monospace; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
 .advice-measure { position:absolute; width:100%; visibility:hidden; pointer-events:none; z-index:-1; }
