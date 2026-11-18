@@ -8,6 +8,7 @@ import {transcriptRowText} from '../utils/transcript-row.js'
 import TranscriptMessage from './TranscriptMessage.vue'
 import {queryError} from '../utils/query-error.js'
 const props = defineProps({transcriptId: String, position: Number, positionPart: String})
+const navigation = ref(null)
 const viewport = ref(null), total = ref(0), ready = ref(false)
 const rowRoles = ref([]), reasoningRows = ref([])
 const uView = computed(() => props.transcriptId?.endsWith('/u/transcript.jsonl'))
@@ -66,7 +67,14 @@ async function fetchRow(id, index) {
     } finally { clearTimeout(timer) }
   }
 }
-let activeController, initialPositioned = false
+let activeController, initialPositioned = false, smoothSelection = false
+const selectedPart = computed(() => props.positionPart ?? parts(props.position).at(-1))
+function selected(index, part) { return props.position != null && index === props.position && part === selectedPart.value }
+function scrollBehavior(smooth) { return smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' }
+function centerSelection() {
+  const button = navigation.value?.querySelector('[aria-current="true"]')
+  if (button) navigation.value.scrollTo({left: button.offsetLeft - navigation.value.offsetLeft - (navigation.value.clientWidth - button.offsetWidth) / 2, behavior: scrollBehavior(smoothSelection)})
+}
 function requestScope(onCleanup) {
   const controller = new AbortController()
   let active = true
@@ -80,6 +88,7 @@ watch([() => props.transcriptId, () => props.position], async ([id, position], p
   if (previous?.[0] !== id) { total.value = 0; rowRoles.value = []; reasoningRows.value = []; rows.clear() }
   for (const [index, row] of cached?.rows ?? []) if (row) rows.set(index, row)
   if (cached?.metadata) { rowRoles.value = cached.metadata.roles; reasoningRows.value = cached.metadata.has_reasoning }
+  smoothSelection = !!cached?.rows.has(index)
   loading.value = !cached?.rows.has(index)
   const scope = requestScope(onCleanup)
   activeController = scope.controller
@@ -90,7 +99,7 @@ watch([() => props.transcriptId, () => props.position], async ([id, position], p
     total.value = Math.min(result.total, props.position == null ? result.total : props.position + 1)
     if (result.row) rows.set(index, result.row)
     // Load the target's overscan before measuring; the old viewport must not trigger requests.
-    if (props.positionPart) {
+    if (props.position != null) {
       const nearby = await Promise.all(Array.from({length: Math.min(5, index)}, (_, i) => index - i - 1).map(async nearbyIndex => [nearbyIndex, await requestRow(id, nearbyIndex)]))
       if (!scope.active()) return
       for (const [nearbyIndex, result] of nearby) if (result.row) rows.set(nearbyIndex, result.row)
@@ -128,9 +137,10 @@ watch(range, async (value, _previous, onCleanup) => {
 })
 // Align after the visible rows load so tall reasoning cannot clamp the initial scroll.
 async function alignInitialPosition() {
-  if (!props.positionPart || initialPositioned) return
+  if (props.position == null || initialPositioned) return
   initialPositioned = true
-  await jump(props.position ?? 0, props.positionPart)
+  centerSelection()
+  await jump(props.position, selectedPart.value, smoothSelection)
 }
 function rowText(index) {
   const row = rows.get(index)
@@ -152,7 +162,7 @@ function parts(index) {
   if (!uView.value) return ['']
   try { const record = JSON.parse(rowText(index)); return record?.role === 'assistant' && typeof record.reasoning === 'string' && record.reasoning.length ? ['A', 'B'] : [''] } catch { return [''] }
 }
-async function jump(index, part) {
+async function jump(index, part, smooth = false) {
   const id = props.transcriptId, controller = activeController
   virtualizer.value.scrollToIndex(index, {align: 'start'})
   if (part && !rows.has(index)) {
@@ -171,7 +181,7 @@ async function jump(index, part) {
     await nextTick()
     if (controller.signal.aborted) return
     const block = row?.querySelector(`[data-part="${part}"]`)
-    if (block) virtualizer.value.scrollToOffset(viewport.value.scrollTop + block.getBoundingClientRect().top - viewport.value.getBoundingClientRect().top)
+    if (block) viewport.value.scrollTo({top: viewport.value.scrollTop + block.getBoundingClientRect().top - viewport.value.getBoundingClientRect().top, behavior: scrollBehavior(smooth)})
   }
 }
 function measure(element) { if (element) virtualizer.value.measureElement(element) }
@@ -180,8 +190,8 @@ function measure(element) { if (element) virtualizer.value.measureElement(elemen
   <p v-if="error" role="alert">{{ error }}</p>
   <div class="transcript-loading" role="status"><span v-if="loading">Loading transcript…</span></div>
   <div class="transcript-toolbar"><span>{{ total }} records</span><div class="role-legend" aria-label="Transcript roles"><small>Roles</small><span v-for="role in roles" :key="role" :class="`message-${role}`"><i aria-hidden="true"></i>{{ role }}</span></div></div>
-  <nav class="block-navigation" aria-label="Transcript blocks">
-    <template v-for="index in total" :key="index"><button v-for="part in parts(index - 1)" :key="part" :class="`message-${partRole(index - 1, part)}`" :aria-label="`Jump to record ${index}${part}`" @click="jump(index - 1, part)">{{ index }}{{ part }}</button></template>
+  <nav ref="navigation" class="block-navigation" aria-label="Transcript blocks">
+    <template v-for="index in total" :key="index"><button v-for="part in parts(index - 1)" :key="part" :class="`message-${partRole(index - 1, part)}`" :aria-current="selected(index - 1, part) ? 'true' : undefined" :aria-label="`Jump to record ${index}${part}`" @click="jump(index - 1, part)">{{ index }}{{ part }}</button></template>
   </nav>
   <div ref="viewport" class="virtual-transcript" tabindex="0" aria-label="Transcript rows">
     <div :style="{height: `${height}px`, position: 'relative', width: '100%'}">
@@ -189,7 +199,7 @@ function measure(element) { if (element) virtualizer.value.measureElement(elemen
         :data-transcript-row="item.index"
         :style="{position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)`}">
         <template v-if="rowText(item.index) !== null"><TranscriptMessage v-for="part in parts(item.index)" :key="part" class="transcript-record" :data-part="part"
-          :class="`message-${partRole(item.index, part)}`" :label="`${item.index + 1}${part} · ${part.startsWith('A') ? 'reasoning' : rowRole(item.index)}`"
+          :class="[`message-${partRole(item.index, part)}`, {'selected-block': selected(item.index, part)}]" :label="`${item.index + 1}${part} · ${part.startsWith('A') ? 'reasoning' : rowRole(item.index)}`"
           :state-key="`${transcriptId}/row/${item.index}/${part}`" :text="rowText(item.index)" :u-view="uView" :part="part" /></template>
         <p v-else class="placeholder"><span v-if="ready">Loading row…</span></p>
       </article>
@@ -206,6 +216,8 @@ function measure(element) { if (element) virtualizer.value.measureElement(elemen
 .block-navigation { display:flex; gap:4px; overflow-x:auto; padding:4px; }
 .block-navigation button { flex:none; min-width:26px; padding:4px; cursor:pointer; border:1px solid var(--transcript-border,var(--viewer-border)); border-radius:4px; background:var(--transcript-color); color:var(--viewer-text); }
 
+.block-navigation button[aria-current="true"] { outline:2px solid var(--viewer-text); outline-offset:1px; font-weight:700; }
+.transcript-record.selected-block { outline:2px solid var(--viewer-text); outline-offset:1px; }
 .transcript-loading { height: 22px; font-size: 12px; color: var(--viewer-muted); }
 .virtual-transcript { height: 65vh; overflow: auto; contain: strict; overflow-anchor: none; scroll-behavior: auto; overscroll-behavior: contain; }
 article { box-sizing: border-box; border-bottom: 1px solid var(--viewer-border); padding: 8px; }
