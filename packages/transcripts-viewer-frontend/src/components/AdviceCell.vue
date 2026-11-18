@@ -86,7 +86,7 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
     </section>
     <div class="advice-main">
       <div class="advice-details">
-        <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><span class="advice-heading-end"><RunTranscriptButton v-for="item in current?.transcripts ?? []" :key="item.window" :transcript-id="item.transcript_id" :position="item.position" :window="item.window" :title="`Window ${item.window} · U transcript`" /><Button v-if="current?.turn_id" class="icon-button" text size="small" title="T solutions" aria-label="T solutions" @click.stop="solutionsOpen = true">&lt;/&gt;</Button><button v-if="!hidePopout" class="popout-button" title="Pop out" aria-label="Pop out" @click.stop="openPopout">⤢</button></span></div>
+        <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><span class="advice-heading-end"><RunTranscriptButton v-for="item in hidePopout ? [] : current?.transcripts ?? []" :key="item.window" :transcript-id="item.transcript_id" :position="item.position" :window="item.window" :title="`Window ${item.window} · U transcript`" /><Button v-if="current?.turn_id" class="icon-button" text size="small" title="T solutions" aria-label="T solutions" @click.stop="solutionsOpen = true">&lt;/&gt;</Button><button v-if="!hidePopout" class="popout-button" title="Pop out" aria-label="Pop out" @click.stop="openPopout">⤢</button></span></div>
         <AdviceSolutions v-if="solutionsOpen" :key="current.turn_id" :samples="current.samples" @close="solutionsOpen = false" />
         <div class="advice-body" :style="{height: hidePopout || bodyHeight == null ? 'auto' : `${bodyHeight}px`}">
           <p v-if="error" role="alert">{{ error }}</p>
@@ -95,7 +95,7 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
         <div v-if="!hidePopout" ref="measurement" class="advice-measure" aria-hidden="true"><p v-for="(point, i) in history ?? [{content}]" :key="i" class="advice-content">{{ point.content }}</p></div>
       </div>
       <div v-if="hidePopout" class="advice-transcript" aria-label="Selected advice transcript">
-        <VirtualTranscript v-if="currentTranscript?.transcript_id && currentTranscript.position != null" :key="currentTranscript.transcript_id" :transcript-id="currentTranscript.transcript_id" :position="currentTranscript.position" position-part="B" />
+        <VirtualTranscript v-if="currentTranscript?.transcript_id && currentTranscript.position != null" :key="currentTranscript.transcript_id" :transcript-id="currentTranscript.transcript_id" :position="currentTranscript.position" position-part="B" role-context="advice" />
         <p v-else>Transcript position is not available for this turn.</p>
       </div>
     </div>
@@ -125,9 +125,9 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
 .trajectory-point:focus-visible { outline:2px solid var(--viewer-link); outline-offset:2px; }
 .advice-modal .advice-main { display:flex; flex:1; min-height:0; }
 .advice-modal .advice-details, .advice-transcript { flex:1; min-width:0; }
-.advice-modal .advice-details { overflow:auto; border-right:1px solid var(--viewer-border); }
+.advice-modal .advice-details { flex:0 0 25%; overflow:auto; border-right:1px solid var(--viewer-border); }
 .advice-modal .advice-details, .advice-modal .advice-transcript { box-sizing:border-box; padding:8px; }
-.advice-transcript { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.advice-transcript { flex:0 0 75%; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
 .advice-transcript :deep(.virtual-transcript) { flex:1; min-height:0; height:auto; }
 .advice-transcript :deep(.transcript-loading), .advice-transcript :deep(.transcript-toolbar), .advice-transcript :deep(.block-navigation) { flex-shrink:0; }
 .advice-modal .advice-slider-row { flex-shrink:0; border-top:1px solid var(--viewer-border); padding:8px 0 0; }
