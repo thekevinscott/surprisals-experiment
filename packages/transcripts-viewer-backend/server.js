@@ -1,4 +1,3 @@
-import {graph as outcomes} from './endpoints/graphs/outcomes/index.js'
 import {graph as window_bests} from './endpoints/graphs/window-bests/index.js'
 import {graph as difficulty} from './endpoints/graphs/difficulty/index.js'
 import {graph as improvements} from './endpoints/graphs/improvements/index.js'
@@ -43,7 +42,6 @@ export function createApi(directory) {
   app.get('/api/graphs/improvements', () => improvements(db))
   app.get('/api/graphs/difficulty', () => difficulty(db))
   app.get('/api/graphs/window-bests', () => window_bests(db))
-  app.get('/api/graphs/outcomes', () => outcomes(db))
   app.get('/api/runs/index',()=>runsIndex(db))
   app.get('/api/runs/:id/metadata',async(request,reply)=>{
     const run=await getRunMetadata(db,request.params.id)

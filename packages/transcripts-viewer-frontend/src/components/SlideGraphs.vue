@@ -6,7 +6,6 @@ import {createSlideChartData} from '../graphs.js'
 import {queryJson} from '../utils/query-json.js'
 import {queryError} from '../utils/query-error.js'
 const graphs=[
- {id:'outcomes',title:'Run outcomes over time',x:'Minutes since latest launch',y:'Run (see legend)',caption:'Blue: running; green: exit 0; red: stopped or failed. Running durations are evaluated at query time.'},
  {id:'advice-characters',title:'Advice length over turns · characters',kind:'advice',caption:'Line: best all-samples-passing advice. Dots: all passing scores. Parallel forks share sequential depth.'},
  {id:'advice-surprisal',title:'Advice surprisal over turns · surprisal',kind:'advice',caption:'Line: best all-samples-passing advice in bits. Dots: all passing scores.'},
  {id:'improvements',title:'Turns between improvements · both arms',x:'Turn (sequential depth)',y:'Turns since improvement',caption:'Counts distinct completed depths, resetting at a new best. Hollow: last recorded depth.'},
@@ -16,7 +15,7 @@ const graphs=[
 const results=ref({}), errors=ref({})
 const controller=new AbortController()
 onMounted(async()=>{
- // Fetch sequentially so six expensive aggregate queries do not contend for the single DB worker.
+ // Fetch sequentially so aggregate queries do not contend for the single DB worker.
  for(const graph of graphs){
   try{
    results.value[graph.id]=createSlideChartData(await queryJson(`/api/graphs/${graph.id}`,controller.signal))
