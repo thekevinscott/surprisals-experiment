@@ -95,7 +95,7 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
         <div v-if="!hidePopout" ref="measurement" class="advice-measure" aria-hidden="true"><p v-for="(point, i) in history ?? [{content}]" :key="i" class="advice-content">{{ point.content }}</p></div>
       </div>
       <div v-if="hidePopout" class="advice-transcript" aria-label="Selected advice transcript">
-        <VirtualTranscript v-if="currentTranscript?.transcript_id && currentTranscript.position != null" :key="`${currentTranscript.transcript_id}/${currentTranscript.position}`" :transcript-id="currentTranscript.transcript_id" :position="currentTranscript.position" position-part="B" />
+        <VirtualTranscript v-if="currentTranscript?.transcript_id && currentTranscript.position != null" :key="currentTranscript.transcript_id" :transcript-id="currentTranscript.transcript_id" :position="currentTranscript.position" position-part="B" />
         <p v-else>Transcript position is not available for this turn.</p>
       </div>
     </div>

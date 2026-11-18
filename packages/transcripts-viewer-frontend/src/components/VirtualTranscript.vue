@@ -1,3 +1,6 @@
+<script>
+const transcriptCache = new Map()
+</script>
 <script setup>
 import {computed, nextTick, onUnmounted, reactive, ref, watch} from 'vue'
 import {useVirtualizer} from '@tanstack/vue-virtual'
@@ -29,7 +32,20 @@ const range = computed(() => {
 })
 // Fetch one original row at a time. Both row bounds are zero-based and inclusive.
 // Oversized rows use bounded transport chunks; only complete, unchanged records render.
-async function requestRow(id, index, signal) {
+function requestRow(id, index) {
+  let cached = transcriptCache.get(id)
+  if (!cached) { cached = {rows: new Map(), pending: new Map()}; transcriptCache.set(id, cached) }
+  if (cached.rows.has(index)) return Promise.resolve({...cached.metadata, row: cached.rows.get(index)})
+  if (!cached.pending.has(index)) {
+    cached.pending.set(index, fetchRow(id, index).then(result => {
+      cached.metadata = {total: result.total, roles: result.roles, has_reasoning: result.has_reasoning}
+      cached.rows.set(index, result.row)
+      return result
+    }).finally(() => cached.pending.delete(index)))
+  }
+  return cached.pending.get(index)
+}
+async function fetchRow(id, index) {
   const chunks = []
   let contentStart = 0
   while (true) {
@@ -37,7 +53,7 @@ async function requestRow(id, index, signal) {
     const timeout = new AbortController()
     const timer = setTimeout(() => timeout.abort(new Error(`Query exceeded 500 ms: ${url}`)), 500)
     try {
-      const response = await fetch(url, {signal: AbortSignal.any([signal, timeout.signal]), cache: 'no-store'})
+      const response = await fetch(url, {signal: timeout.signal, cache: 'no-store'})
       if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
       const result = await response.json()
       const row = result.rows[0]
@@ -57,20 +73,32 @@ function requestScope(onCleanup) {
   onCleanup(() => {active = false; controller.abort()})
   return {controller, active: () => active}
 }
-watch(() => props.transcriptId, async (id, _previous, onCleanup) => {
+watch([() => props.transcriptId, () => props.position], async ([id, position], previous, onCleanup) => {
   initialPositioned = false
-  ready.value = false; total.value = 0; rowRoles.value = []; reasoningRows.value = []; rows.clear(); error.value = ''; loading.value = true
-  const index = props.position ?? 0
+  ready.value = false; error.value = ''
+  const cached = transcriptCache.get(id), index = position ?? 0
+  if (previous?.[0] !== id) { total.value = 0; rowRoles.value = []; reasoningRows.value = []; rows.clear() }
+  for (const [index, row] of cached?.rows ?? []) if (row) rows.set(index, row)
+  if (cached?.metadata) { rowRoles.value = cached.metadata.roles; reasoningRows.value = cached.metadata.has_reasoning }
+  loading.value = !cached?.rows.has(index)
   const scope = requestScope(onCleanup)
   activeController = scope.controller
   try {
-    const result = await requestRow(id, index, scope.controller.signal)
+    const result = await requestRow(id, index)
     if (!scope.active()) return
     rowRoles.value = result.roles ?? []; reasoningRows.value = result.has_reasoning ?? []
     total.value = Math.min(result.total, props.position == null ? result.total : props.position + 1)
     if (result.row) rows.set(index, result.row)
+    // Load the target's overscan before measuring; the old viewport must not trigger requests.
+    if (props.positionPart) {
+      const nearby = await Promise.all(Array.from({length: Math.min(5, index)}, (_, i) => index - i - 1).map(async nearbyIndex => [nearbyIndex, await requestRow(id, nearbyIndex)]))
+      if (!scope.active()) return
+      for (const [nearbyIndex, result] of nearby) if (result.row) rows.set(nearbyIndex, result.row)
+    }
     await nextTick()
     virtualizer.value.scrollToIndex(Math.min(index, Math.max(0, result.total - 1)), {align: 'start'})
+    await alignInitialPosition()
+    if (!scope.active()) return
     ready.value = true
   } catch (cause) {
     if (scope.active()) error.value = queryError(cause, scope.controller.signal)
@@ -87,7 +115,7 @@ watch(range, async (value, _previous, onCleanup) => {
   try {
     for (let position = index; position < index + offset; position++) {
       if (rows.has(position)) continue
-      const result = await requestRow(props.transcriptId, position, scope.controller.signal)
+      const result = await requestRow(props.transcriptId, position)
       if (!scope.active()) return
       if (result.row) rows.set(position, result.row)
     }
@@ -125,21 +153,23 @@ function parts(index) {
   try { const record = JSON.parse(rowText(index)); return record?.role === 'assistant' && typeof record.reasoning === 'string' && record.reasoning.length ? ['A', 'B'] : [''] } catch { return [''] }
 }
 async function jump(index, part) {
+  const id = props.transcriptId, controller = activeController
   virtualizer.value.scrollToIndex(index, {align: 'start'})
   if (part && !rows.has(index)) {
-    const id = props.transcriptId, controller = activeController
     try {
-      const result = await requestRow(id, index, controller.signal)
+      const result = await requestRow(id, index)
       if (controller.signal.aborted) return
       if (result.row) rows.set(index, result.row)
     } catch (cause) { error.value = queryError(cause, controller.signal); return }
   }
   await nextTick()
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  if (controller.signal.aborted) return
   if (part) {
     const row = viewport.value?.querySelector(`[data-transcript-row="${index}"]`)
     viewport.value?.querySelectorAll('[data-transcript-row]').forEach(element => virtualizer.value.measureElement(element))
     await nextTick()
+    if (controller.signal.aborted) return
     const block = row?.querySelector(`[data-part="${part}"]`)
     if (block) virtualizer.value.scrollToOffset(viewport.value.scrollTop + block.getBoundingClientRect().top - viewport.value.getBoundingClientRect().top)
   }
@@ -161,7 +191,7 @@ function measure(element) { if (element) virtualizer.value.measureElement(elemen
         <template v-if="rowText(item.index) !== null"><TranscriptMessage v-for="part in parts(item.index)" :key="part" class="transcript-record" :data-part="part"
           :class="`message-${partRole(item.index, part)}`" :label="`${item.index + 1}${part} · ${part.startsWith('A') ? 'reasoning' : rowRole(item.index)}`"
           :state-key="`${transcriptId}/row/${item.index}/${part}`" :text="rowText(item.index)" :u-view="uView" :part="part" /></template>
-        <p v-else class="placeholder">Loading row…</p>
+        <p v-else class="placeholder"><span v-if="ready">Loading row…</span></p>
       </article>
     </div>
     <p v-if="ready && !total">Empty transcript.</p>
