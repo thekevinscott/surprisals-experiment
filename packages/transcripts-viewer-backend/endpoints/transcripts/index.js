@@ -7,5 +7,5 @@ export async function getTranscript(db, id, start_inclusive, end_inclusive, cont
   }
   const [metadata] = await db.query(metadataSql, [id])
   if (!metadata) return undefined
-  return {...metadata, rows: await db.query(sql, {id, start_inclusive, end_inclusive, content_start})}
+  return {...metadata, roles: JSON.parse(metadata.roles), has_reasoning: JSON.parse(metadata.has_reasoning), rows: await db.query(sql, {id, start_inclusive, end_inclusive, content_start})}
 }

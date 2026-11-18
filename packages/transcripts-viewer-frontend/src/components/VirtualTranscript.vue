@@ -6,6 +6,8 @@ import TranscriptMessage from './TranscriptMessage.vue'
 import {queryError} from '../utils/query-error.js'
 const props = defineProps({transcriptId: String, position: Number})
 const viewport = ref(null), total = ref(0), ready = ref(false)
+const rowRoles = ref([]), reasoningRows = ref([])
+const uView = computed(() => props.transcriptId?.endsWith('/u/transcript.jsonl'))
 const rows = reactive(new Map()), error = ref(''), loading = ref(false)
 onUnmounted(() => rows.clear())
 const virtualizer = useVirtualizer(computed(() => ({
@@ -39,15 +41,16 @@ async function requestRow(id, index, signal) {
       if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
       const result = await response.json()
       const row = result.rows[0]
-      if (!row) return {total: result.total, row: null}
+      if (!row) return {total: result.total, roles: result.roles, has_reasoning: result.has_reasoning, row: null}
       chunks.push(row.content)
-      if (row.next >= row.content_length) return {total: result.total, row: {content: chunks.join('')}}
+      if (row.next >= row.content_length) return {total: result.total, roles: result.roles, has_reasoning: result.has_reasoning, row: {content: chunks.join('')}}
       contentStart = row.next
     } catch (cause) {
       throw timeout.signal.aborted ? timeout.signal.reason : cause
     } finally { clearTimeout(timer) }
   }
 }
+let activeController
 function requestScope(onCleanup) {
   const controller = new AbortController()
   let active = true
@@ -55,12 +58,14 @@ function requestScope(onCleanup) {
   return {controller, active: () => active}
 }
 watch(() => props.transcriptId, async (id, _previous, onCleanup) => {
-  ready.value = false; total.value = 0; rows.clear(); error.value = ''; loading.value = true
+  ready.value = false; total.value = 0; rowRoles.value = []; reasoningRows.value = []; rows.clear(); error.value = ''; loading.value = true
   const index = props.position ?? 0
   const scope = requestScope(onCleanup)
+  activeController = scope.controller
   try {
     const result = await requestRow(id, index, scope.controller.signal)
     if (!scope.active()) return
+    rowRoles.value = result.roles ?? []; reasoningRows.value = result.has_reasoning ?? []
     total.value = Math.min(result.total, props.position == null ? result.total : props.position + 1)
     if (result.row) rows.set(index, result.row)
     await nextTick()
@@ -97,26 +102,50 @@ function rowText(index) {
   return transcriptRowText(row.content)
 }
 function rowRole(index) {
+  if (rowRoles.value[index] != null) return rowRoles.value[index]
   try { const record = JSON.parse(rowText(index)); return record.role ?? record.message?.role ?? record.type ?? 'record' } catch { return 'record' }
 }
-const roles = computed(() => [...new Set([...rows.keys()].map(rowRole))])
+const roles = computed(() => [...new Set(rowRoles.value.length ? rowRoles.value : [...rows.keys()].map(rowRole))])
+function parts(index) {
+  if (!uView.value) return ['']
+  if (reasoningRows.value[index]) return ['A', 'B']
+  try { const record = JSON.parse(rowText(index)); return record?.role === 'assistant' && typeof record.reasoning === 'string' && record.reasoning.length ? ['A', 'B'] : [''] } catch { return [''] }
+}
+async function jump(index, part) {
+  virtualizer.value.scrollToIndex(index, {align: 'start'})
+  if (part === 'B' && !rows.has(index)) {
+    const id = props.transcriptId, controller = activeController
+    try {
+      const result = await requestRow(id, index, controller.signal)
+      if (controller.signal.aborted) return
+      if (result.row) rows.set(index, result.row)
+    } catch (cause) { error.value = queryError(cause, controller.signal); return }
+  }
+  await nextTick()
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  if (part === 'B') {
+    const row = viewport.value?.querySelector(`[data-transcript-row="${index}"]`)
+    const block = row?.querySelector('[data-part="B"]')
+    if (block) virtualizer.value.scrollToOffset(viewport.value.scrollTop + block.getBoundingClientRect().top - viewport.value.getBoundingClientRect().top)
+  }
+}
 function measure(element) { if (element) virtualizer.value.measureElement(element) }
 </script>
 <template>
   <p v-if="error" role="alert">{{ error }}</p>
   <div class="transcript-loading" role="status"><span v-if="loading">Loading transcript…</span></div>
-  <div class="transcript-toolbar"><span>{{ total }} records</span><div class="role-legend" aria-label="Transcript roles (loaded records)"><small>Loaded roles</small><span v-for="role in roles" :key="role" :class="`message-${role}`"><i aria-hidden="true"></i>{{ role }}</span></div></div>
+  <div class="transcript-toolbar"><span>{{ total }} records</span><div class="role-legend" aria-label="Transcript roles"><small>Roles</small><span v-for="role in roles" :key="role" :class="`message-${role}`"><i aria-hidden="true"></i>{{ role }}</span></div></div>
   <nav class="block-navigation" aria-label="Transcript blocks">
-    <button v-for="index in total" :key="index" :class="`message-${rowRole(index - 1)}`" :aria-label="`Jump to record ${index}`" @click="virtualizer.scrollToIndex(index - 1, {align: 'start'})">{{ index }}</button>
+    <template v-for="index in total" :key="index"><button v-for="part in parts(index - 1)" :key="part" :class="`message-${rowRole(index - 1)}`" :aria-label="`Jump to record ${index}${part}`" @click="jump(index - 1, part)">{{ index }}{{ part }}</button></template>
   </nav>
   <div ref="viewport" class="virtual-transcript" tabindex="0" aria-label="Transcript rows">
     <div :style="{height: `${height}px`, position: 'relative', width: '100%'}">
       <article v-for="item in items" :key="item.key" :ref="measure" :data-index="item.index"
         :data-transcript-row="item.index"
         :style="{position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)`}">
-        <TranscriptMessage v-if="rowText(item.index) !== null" class="transcript-record"
-          :class="`message-${rowRole(item.index)}`" :label="`${item.index + 1} · ${rowRole(item.index)}`"
-          :state-key="`${transcriptId}/row/${item.index}`" :text="rowText(item.index)" />
+        <template v-if="rowText(item.index) !== null"><TranscriptMessage v-for="part in parts(item.index)" :key="part" class="transcript-record" :data-part="part"
+          :class="`message-${rowRole(item.index)}`" :label="`${item.index + 1}${part} · ${part === 'A' ? 'reasoning' : rowRole(item.index)}`"
+          :state-key="`${transcriptId}/row/${item.index}/${part}`" :text="rowText(item.index)" :u-view="uView" :part="part" /></template>
         <p v-else class="placeholder">Loading row…</p>
       </article>
     </div>
