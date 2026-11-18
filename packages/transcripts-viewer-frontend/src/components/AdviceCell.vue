@@ -4,10 +4,10 @@ import AdviceScrubber from './AdviceScrubber.vue'
 import {queryJson} from '../utils/query-json.js'
 const props = defineProps({runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String})
 const selected = ref(0), history = ref(null), error = ref('')
-const measurement = ref(null), tallest = ref(null)
+const measurement = ref(null), tallest = ref(null), trajectoryOpen = ref(false)
 let pending, controller
 watch(() => props.runId, () => {
-  controller?.abort(); pending = null; history.value = null; selected.value = 0; tallest.value = null; error.value = ''
+  controller?.abort(); pending = null; history.value = null; selected.value = 0; tallest.value = null; trajectoryOpen.value = false; error.value = ''
 })
 onUnmounted(() => controller?.abort())
 async function activate() {
@@ -26,6 +26,16 @@ async function activate() {
 const current = computed(() => history.value === null
   ? {best_advice:props.score, content:props.content, turn:props.turn + 1}
   : history.value[selected.value])
+const trajectory = computed(() => {
+  if (!history.value?.length) return null
+  const scores = history.value.map(point => point.best_advice)
+  const low = Math.min(...scores), high = Math.max(...scores)
+  const x = turn => 4 + (turn - 1) / Math.max(1, props.totalTurns - 1) * 292
+  const y = score => high === low ? 30 : 54 - (score - low) / (high - low) * 48
+  const points = history.value.map(point => ({x: x(point.turn), y: y(point.best_advice)}))
+  const path = points.map((point, i) => i ? `H${point.x} V${point.y}` : `M${point.x},${point.y}`).join(' ')
+  return {points, path: `${path} H${x(props.totalTurns)}`}
+})
 // These measurements only stabilize presentation; improvement selection is computed in SQL.
 watch(measurement, (element, _, cleanup) => {
   if (!element) return
@@ -45,12 +55,20 @@ watch(measurement, (element, _, cleanup) => {
     </div>
     <div ref="measurement" class="advice-measure" aria-hidden="true"><p v-for="(point, i) in history ?? [{content}]" :key="i" class="advice-content">{{ point.content }}</p></div>
     <AdviceScrubber v-model="selected" :turns="history?.map(point => point.turn) ?? [turn + 1]" :loaded="history !== null" :label="label" @activate="activate" />
+    <button class="trajectory-toggle" :aria-expanded="trajectoryOpen" @click="trajectoryOpen = !trajectoryOpen; if (trajectoryOpen) activate()">{{ trajectoryOpen ? '▾' : '▸' }} Trajectory</button>
+    <svg v-if="trajectoryOpen && trajectory" class="trajectory" viewBox="0 0 300 60" preserveAspectRatio="none" role="img" :aria-label="`${label}: best advice trajectory`">
+      <title>Best advice over turns 1–{{ totalTurns }}. Selected turn {{ current.turn }}: {{ current.best_advice }}</title>
+      <path :d="trajectory.path" fill="none" stroke="var(--viewer-link)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+      <circle :cx="trajectory.points[selected].x" :cy="trajectory.points[selected].y" r="3" fill="var(--viewer-text)" />
+    </svg>
   </div>
 </template>
 <style scoped>
 .advice-cell { position:relative; min-width:0; }
 .advice-heading { display:flex; justify-content:space-between; align-items:center; }
 .advice-source { color:var(--viewer-muted); font-size:11px; }
+.trajectory-toggle { margin:6px 0; padding:0; border:0; background:none; color:var(--viewer-muted); cursor:pointer; }
+.trajectory { display:block; width:100%; height:60px; }
 .advice-body { box-sizing:content-box; transition:height 200ms ease; }
 .advice-content { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
 .advice-measure { position:absolute; width:100%; visibility:hidden; pointer-events:none; z-index:-1; }
