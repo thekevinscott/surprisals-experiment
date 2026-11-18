@@ -1,8 +1,9 @@
 <script setup>
 import {computed, ref, watch, onUnmounted} from 'vue'
+import TokenText from './TokenText.vue'
 import AdviceScrubber from './AdviceScrubber.vue'
 import {queryJson} from '../utils/query-json.js'
-const props = defineProps({runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String})
+const props = defineProps({runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array})
 const selected = ref(0), history = ref(null), error = ref('')
 const measurement = ref(null), tallest = ref(null), trajectoryOpen = ref(false)
 let pending, controller
@@ -24,7 +25,7 @@ async function activate() {
   return pending
 }
 const current = computed(() => history.value === null
-  ? {best_advice:props.score, content:props.content, turn:props.turn + 1}
+  ? {best_advice:props.score, content:props.content, tokens:props.tokens, turn:props.turn + 1}
   : history.value[selected.value])
 const trajectory = computed(() => {
   if (!history.value?.length) return null
@@ -51,7 +52,7 @@ watch(measurement, (element, _, cleanup) => {
     <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><small class="advice-source">Turn {{ current?.turn }}</small></div>
     <div class="advice-body" :style="{height: tallest == null ? 'auto' : `${tallest}px`}">
       <p v-if="error" role="alert">{{ error }}</p>
-      <p v-else class="advice-content">{{ current?.content ?? 'No qualifying advice yet.' }}</p>
+      <p v-else class="advice-content"><TokenText v-if="surprisal" :text="current?.content" :tokens="current?.tokens" /><template v-else>{{ current?.content ?? 'No qualifying advice yet.' }}</template></p>
     </div>
     <div ref="measurement" class="advice-measure" aria-hidden="true"><p v-for="(point, i) in history ?? [{content}]" :key="i" class="advice-content">{{ point.content }}</p></div>
     <AdviceScrubber v-model="selected" :turns="history?.map(point => point.turn) ?? [turn + 1]" :loaded="history !== null" :label="label" @activate="activate" />

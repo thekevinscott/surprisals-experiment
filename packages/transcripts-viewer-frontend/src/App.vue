@@ -153,7 +153,7 @@ watch(() => route.meta.run ? route.params.id : null, async (id, _previous, onCle
       </Column>
       <Column field="surprisal" header="Surprisal" sortable>
         <template #body="{data: row}">
-          <AdviceCell v-if="row.surprisal_turn_id" :key="row.surprisal_run_id" :run-id="row.surprisal_run_id" :turn="row.surprisal_turn" :total-turns="row.surprisal_total_turns" :score="row.surprisal" :content="row.surprisal_content" :label="`Problem ${row.problem} surprisal advice turn`" />
+          <AdviceCell v-if="row.surprisal_turn_id" :key="row.surprisal_run_id" :run-id="row.surprisal_run_id" :turn="row.surprisal_turn" :total-turns="row.surprisal_total_turns" surprisal :tokens="row.surprisal_tokens" :score="row.surprisal" :content="row.surprisal_content" :label="`Problem ${row.problem} surprisal advice turn`" />
           <span v-else>—</span>
         </template>
       </Column>

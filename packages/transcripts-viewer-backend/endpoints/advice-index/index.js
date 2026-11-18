@@ -3,7 +3,8 @@ import {readFile} from 'node:fs/promises'
 const sql = await readFile(new URL('./list-advice.sql', import.meta.url), 'utf8')
 
 export async function adviceIndex(db) {
-  return {rows: await db.query(sql)}
+  const rows = await db.query(sql)
+  return {rows: rows.map(row => ({...row, surprisal_tokens: row.surprisal_tokens == null ? null : JSON.parse(row.surprisal_tokens)}))}
 }
 
 const historySql = await readFile(new URL('./get-advice-history.sql', import.meta.url), 'utf8')
