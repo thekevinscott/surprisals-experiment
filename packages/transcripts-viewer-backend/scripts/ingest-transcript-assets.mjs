@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Temporary workaround; remove when dirsql #1760 is fixed.
 // Build a replacement DB; keep the running viewer's DB untouched.
 // Bound DirSQL's ingestion memory by importing one run per child process.
 import {DatabaseSync} from 'node:sqlite'
