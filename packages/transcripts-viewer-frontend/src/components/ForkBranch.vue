@@ -11,7 +11,7 @@ const rowFor = id => props.turnIds.indexOf(id) + 3
 </script>
 <template>
   <section class="fork-branch" :class="{ continues, shell }" :data-fork="fork.id">
-    <QueryPanel v-if="shell" :title="`Fork ${fork.position} · Parallel`" :state-key="fork.id" :src="`/api/forks/${encodeURIComponent(fork.id)}/get-run-fork?phase=parallel`">
+    <QueryPanel v-if="shell" :title="`Fork ${fork.position} · Parallel`" :state-key="fork.id" :expanded-state-key="`${fork.window_id}/parallel`" :src="`/api/forks/${encodeURIComponent(fork.id)}/get-run-fork?phase=parallel`">
       <template #summary><RunSummary :data="fork" /></template>
       <template #preview><ForkTurnResults :results="fork.turn_results" /></template>
       <template #default="{data}"><ForkAdviceTrend :range-key="`${fork.window_id}:parallel`" :src="`/api/forks/${encodeURIComponent(fork.id)}/advice-trend?phase=parallel`" /><ForkTurns :turns="data.turns" /></template>

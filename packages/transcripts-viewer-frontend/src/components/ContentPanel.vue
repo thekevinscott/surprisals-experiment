@@ -4,7 +4,7 @@ import { computed, inject, nextTick, onMounted, onBeforeUnmount, provide, ref, w
 import {useJsonQuery} from '../composables/queryState.js'
 import Panel from 'primevue/panel'
 import SourceActions from './SourceActions.vue'
-const props = defineProps({ summaryRight: Boolean, scrollKey:String,stickyHeader: Boolean, title: String, href: String, local: Boolean, metadata: Object, source: String, sourceLine: Number, summary: String, stateKey: String, preview: Boolean, expandLabel: String, collapseLabel: String, collapsible: { type: Boolean, default: true } })
+const props = defineProps({ summaryRight: Boolean, scrollKey:String,stickyHeader: Boolean, title: String, href: String, local: Boolean, metadata: Object, source: String, sourceLine: Number, summary: String, stateKey: String, expandedStateKey: String, preview: Boolean, expandLabel: String, collapseLabel: String, collapsible: { type: Boolean, default: true } })
 const model = defineModel('expanded', { default: false })
 const shared = inject('disclosureState', null)
 const local = props.local || inject('localDisclosure', false)
@@ -13,7 +13,7 @@ const parentPath = inject('disclosurePath', () => '')
 const path = computed(() => `${parentPath()}/${props.stateKey ?? props.title}`)
 provide('disclosurePath', () => path.value)
 const defaultExpanded=model.value
-const expanded=useJsonQuery(()=>`panel:${path.value}`,defaultExpanded)
+const expanded=useJsonQuery(()=>`panel:${props.expandedStateKey ?? path.value}`,defaultExpanded)
 watch(expanded, value => { model.value = value },{immediate:true})
 const content = ref(null)
 const inner = ref(null)
