@@ -12,6 +12,7 @@ const emit = defineEmits(['height'])
 const bodyHeight = computed(() => Math.max(tallest.value ?? 0, props.sharedHeight ?? 0) || null)
 const popoutOpen = ref(false)
 const selected = ref(props.initialSelected), history = ref(props.initialHistory ?? null), error = ref('')
+const contentElement = ref(null)
 const measurement = ref(null), tallest = ref(null), solutionsOpen = ref(false)
 watch(tallest, value => emit('height', value ?? 0))
 let pending, controller
@@ -50,12 +51,16 @@ const trajectory = computed(() => {
   return {points, path: `${path} H${x(props.totalTurns)}`}
 })
 // These measurements only stabilize presentation; improvement selection is computed in SQL.
-watch(measurement, (element, _, cleanup) => {
-  if (!element) return
-  const observer = new ResizeObserver(() => {
-    tallest.value = Math.max(tallest.value ?? 0, ...Array.from(element.children, child => child.getBoundingClientRect().height))
-  })
-  observer.observe(element)
+watch([contentElement, measurement], ([content, entries], _, cleanup) => {
+  if (props.hidePopout || !content) return
+  const measure = () => {
+    tallest.value = Math.max(tallest.value ?? 0, content.getBoundingClientRect().height,
+      ...Array.from(entries?.children ?? [], child => child.getBoundingClientRect().height))
+  }
+  measure()
+  const observer = new ResizeObserver(measure)
+  observer.observe(content)
+  if (entries) observer.observe(entries)
   cleanup(() => observer.disconnect())
 }, {flush:'post'})
 </script>
@@ -74,7 +79,7 @@ watch(measurement, (element, _, cleanup) => {
         <AdviceSolutions v-if="solutionsOpen" :key="current.turn_id" :samples="current.samples" @close="solutionsOpen = false" />
         <div class="advice-body" :style="{height: hidePopout || bodyHeight == null ? 'auto' : `${bodyHeight}px`}">
           <p v-if="error" role="alert">{{ error }}</p>
-          <p v-else class="advice-content"><TokenText v-if="surprisal" :text="current?.content" :tokens="current?.tokens" /><template v-else>{{ current?.content ?? 'No qualifying advice yet.' }}</template></p>
+          <p v-else ref="contentElement" class="advice-content"><TokenText v-if="surprisal" :text="current?.content" :tokens="current?.tokens" /><template v-else>{{ current?.content ?? 'No qualifying advice yet.' }}</template></p>
         </div>
         <div v-if="!hidePopout" ref="measurement" class="advice-measure" aria-hidden="true"><p v-for="(point, i) in history ?? [{content}]" :key="i" class="advice-content">{{ point.content }}</p></div>
       </div>
