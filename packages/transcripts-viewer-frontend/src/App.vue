@@ -19,6 +19,9 @@ import {useJsonQuery} from './composables/queryState.js'
 import {pageReady} from './composables/pageScroll.js'
 
 const route = useRoute(), router = useRouter()
+const preserveModifiedTabClick = event => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) event.stopPropagation()
+}
 const tab = computed(() => route.meta.run ? 'run' : ['graphs', 'advice'].includes(route.name) ? route.name : 'dashboard')
 const dashboardSort = useJsonQuery('table:dashboard:sort', {field: null, order: 1})
 const adviceSort = useJsonQuery('table:advice:sort', {field: null, order: 1})
@@ -128,7 +131,7 @@ watch(() => route.meta.run ? route.params.id : null, async (id, _previous, onCle
   </main>
   <main v-else>
     <Tabs :value="tab" @update:value="name => router.push({name})" aria-label="Views" class="view-tabs">
-      <TabList>
+      <TabList @click.capture="preserveModifiedTabClick">
         <Tab value="dashboard" as="a" :href="router.resolve({name: 'dashboard'}).href">Dashboard</Tab>
         <Tab value="graphs" as="a" :href="router.resolve({name: 'graphs'}).href">Graphs</Tab>
         <Tab value="advice" as="a" :href="router.resolve({name: 'advice'}).href">Advice</Tab>
