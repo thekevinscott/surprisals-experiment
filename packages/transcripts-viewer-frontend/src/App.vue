@@ -147,13 +147,13 @@ watch(() => route.meta.run ? route.params.id : null, async (id, _previous, onCle
       </Column>
       <Column field="char" header="Char" sortable>
         <template #body="{data: row}">
-          <AdviceCell v-if="row.char_turn_id" :key="row.char_run_id" :transcripts="row.char_transcripts" :run-id="row.char_run_id" :turn="row.char_turn" :total-turns="row.char_total_turns" :score="row.char" :content="row.char_content" :label="`Problem ${row.problem} char advice turn`" />
+          <AdviceCell v-if="row.char_turn_id" :key="row.char_run_id" :turn-id="row.char_turn_id" :samples="row.char_samples" :transcripts="row.char_transcripts" :run-id="row.char_run_id" :turn="row.char_turn" :total-turns="row.char_total_turns" :score="row.char" :content="row.char_content" :label="`Problem ${row.problem} char advice turn`" />
           <span v-else>—</span>
         </template>
       </Column>
       <Column field="surprisal" header="Surprisal" sortable>
         <template #body="{data: row}">
-          <AdviceCell v-if="row.surprisal_turn_id" :key="row.surprisal_run_id" :transcripts="row.surprisal_transcripts" :run-id="row.surprisal_run_id" :turn="row.surprisal_turn" :total-turns="row.surprisal_total_turns" surprisal :tokens="row.surprisal_tokens" :score="row.surprisal" :content="row.surprisal_content" :label="`Problem ${row.problem} surprisal advice turn`" />
+          <AdviceCell v-if="row.surprisal_turn_id" :key="row.surprisal_run_id" :turn-id="row.surprisal_turn_id" :samples="row.surprisal_samples" :transcripts="row.surprisal_transcripts" :run-id="row.surprisal_run_id" :turn="row.surprisal_turn" :total-turns="row.surprisal_total_turns" surprisal :tokens="row.surprisal_tokens" :score="row.surprisal" :content="row.surprisal_content" :label="`Problem ${row.problem} surprisal advice turn`" />
           <span v-else>—</span>
         </template>
       </Column>

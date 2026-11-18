@@ -16,7 +16,8 @@ WITH advice AS (
         OR (prior.position < advice_window.position AND EXISTS (
           SELECT 1 FROM turns WHERE fork_id = fork.id AND position >= settings.fork_turns
         )))
-  ) AS transcripts
+  ) AS transcripts,
+  (SELECT json_group_array(json_object('id', id, 'position', position) ORDER BY position) FROM ts WHERE turn_id = advice_turn.id) AS samples
   FROM best_advice_per_problem
   LEFT JOIN turns AS advice_turn ON advice_turn.id = best_advice_per_problem.turn_id
   LEFT JOIN forks AS advice_fork ON advice_fork.id = advice_turn.fork_id
@@ -29,6 +30,7 @@ SELECT
   problems.solution_summary AS solution_summary,
   MAX(run_id) FILTER (WHERE strategy = 'characters') AS char_run_id,
   MAX(transcripts) FILTER (WHERE strategy = 'characters') AS char_transcripts,
+  MAX(samples) FILTER (WHERE strategy = 'characters') AS char_samples,
   MAX(best_advice_per_problem.score) FILTER (WHERE strategy = 'characters') AS char,
   MAX(best_advice_per_problem.content) FILTER (WHERE strategy = 'characters') AS char_content,
   MAX(best_advice_per_problem.turn_id) FILTER (WHERE strategy = 'characters') AS char_turn_id,
@@ -38,6 +40,7 @@ SELECT
   MAX(total_turns) FILTER (WHERE strategy = 'characters') AS char_total_turns,
   MAX(run_id) FILTER (WHERE strategy = 'surprisal') AS surprisal_run_id,
   MAX(transcripts) FILTER (WHERE strategy = 'surprisal') AS surprisal_transcripts,
+  MAX(samples) FILTER (WHERE strategy = 'surprisal') AS surprisal_samples,
   MAX(advices.tokens) FILTER (WHERE strategy = 'surprisal') AS surprisal_tokens,
   MAX(best_advice_per_problem.score) FILTER (WHERE strategy = 'surprisal') AS surprisal,
   MAX(best_advice_per_problem.content) FILTER (WHERE strategy = 'surprisal') AS surprisal_content,

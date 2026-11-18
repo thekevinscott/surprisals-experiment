@@ -2,6 +2,8 @@
 SELECT json_group_array(json_object(
   'best_advice', history.best_advice,
   'turn', history.turn,
+  'turn_id', advice_turn.id,
+  'samples', (SELECT json_group_array(json_object('id', id, 'position', position) ORDER BY position) FROM ts WHERE turn_id = advice_turn.id),
   'advice_id', history.advice_id,
   'content', advices.content,
   'tokens', json(advices.tokens),

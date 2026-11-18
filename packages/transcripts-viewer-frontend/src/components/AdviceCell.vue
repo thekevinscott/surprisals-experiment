@@ -1,12 +1,14 @@
 <script setup>
 import {computed, ref, watch, onUnmounted} from 'vue'
+import AdviceSolutions from './AdviceSolutions.vue'
+import Button from 'primevue/button'
 import RunTranscriptButton from './RunTranscriptButton.vue'
 import TokenText from './TokenText.vue'
 import AdviceScrubber from './AdviceScrubber.vue'
 import {queryJson} from '../utils/query-json.js'
-const props = defineProps({runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array, transcripts:Array})
+const props = defineProps({runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array, transcripts:Array, turnId:String, samples:Array})
 const selected = ref(0), history = ref(null), error = ref('')
-const measurement = ref(null), tallest = ref(null), trajectoryOpen = ref(false)
+const measurement = ref(null), tallest = ref(null), trajectoryOpen = ref(false), solutionsOpen = ref(false)
 let pending, controller
 watch(() => props.runId, () => {
   controller?.abort(); pending = null; history.value = null; selected.value = 0; tallest.value = null; trajectoryOpen.value = false; error.value = ''
@@ -26,7 +28,7 @@ async function activate() {
   return pending
 }
 const current = computed(() => history.value === null
-  ? {best_advice:props.score, content:props.content, tokens:props.tokens, transcripts:props.transcripts, turn:props.turn + 1}
+  ? {best_advice:props.score, content:props.content, tokens:props.tokens, transcripts:props.transcripts, turn_id:props.turnId, samples:props.samples, turn:props.turn + 1}
   : history.value[selected.value])
 const trajectory = computed(() => {
   if (!history.value?.length) return null
@@ -50,7 +52,8 @@ watch(measurement, (element, _, cleanup) => {
 </script>
 <template>
   <div class="advice-cell">
-    <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><span class="advice-heading-end"><RunTranscriptButton v-for="item in current?.transcripts ?? []" :key="item.window" :transcript-id="item.transcript_id" :position="item.position" :title="`Window ${item.window} · U transcript`" /><small class="advice-source">Turn {{ current?.turn }}</small></span></div>
+    <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><span class="advice-heading-end"><RunTranscriptButton v-for="item in current?.transcripts ?? []" :key="item.window" :transcript-id="item.transcript_id" :position="item.position" :title="`Window ${item.window} · U transcript`" /><Button v-if="current?.turn_id" class="icon-button" text size="small" title="T solutions" aria-label="T solutions" @click.stop="solutionsOpen = true">&lt;/&gt;</Button><small class="advice-source">Turn {{ current?.turn }}</small></span></div>
+    <AdviceSolutions v-if="solutionsOpen" :key="current.turn_id" :samples="current.samples" @close="solutionsOpen = false" />
     <div class="advice-body" :style="{height: tallest == null ? 'auto' : `${tallest}px`}">
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-else class="advice-content"><TokenText v-if="surprisal" :text="current?.content" :tokens="current?.tokens" /><template v-else>{{ current?.content ?? 'No qualifying advice yet.' }}</template></p>
