@@ -4,3 +4,5 @@ function decorate(chart) {
 }
 export const createRunChartData = row => decorate(row.charts.run)
 export const createForkPhaseChartData = (row,window,id,solo=false) => decorate(row.charts[`${window}/${id}/${solo?'solo':'parallel'}`])
+
+export const createSlideChartData = decorate

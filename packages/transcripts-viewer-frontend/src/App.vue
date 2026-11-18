@@ -1,4 +1,5 @@
 <script setup>
+import SlideGraphs from './components/SlideGraphs.vue'
 import {queryError} from './utils/query-error.js'
 import {computed, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
@@ -133,7 +134,7 @@ watch(() => route.meta.run ? route.params.id : null, async (id, _previous, onCle
         <Tab value="advice" as="a" :href="router.resolve({name: 'advice'}).href">Advice</Tab>
       </TabList>
     </Tabs>
-    <section v-if="tab === 'graphs'" aria-label="Graphs"><p>Coming Soon</p></section>
+    <section v-if="tab === 'graphs'" aria-label="Graphs"><SlideGraphs /></section>
     <template v-else>
     <p v-if="error" role="alert">{{ error }}</p>
     <DataTable v-else-if="tab === 'advice'" :value="rows" :loading="loading" data-key="problem" striped-rows class="advice-table" :sort-field="adviceSort.field" :sort-order="adviceSort.order" @sort="event => adviceSort = {field: event.sortField, order: event.sortOrder}">

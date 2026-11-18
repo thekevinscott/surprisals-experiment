@@ -7,6 +7,7 @@ import {DatabaseSync, type SQLInputValue} from 'node:sqlite'
 import type {TableDef} from 'dirsql'
 
 const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8')
+const indexes = await readFile(new URL('./indexes.sql', import.meta.url), 'utf8')
 const views = await readFile(new URL('./views.sql', import.meta.url), 'utf8')
 type Parameters = SQLInputValue[] | Record<string, SQLInputValue>
 
@@ -24,6 +25,7 @@ export async function createDatabase(root: string, initialize?: string, persiste
     // The default 2 MiB cache repeatedly evicts advice and test-result pages.
     db.exec('PRAGMA cache_size = -262144') // Up to 256 MiB, allocated on demand.
     db.exec(views)
+    db.exec(indexes)
     return {
       async query(sql: string, params?: Parameters) {
         const statement = db.prepare(sql)
@@ -205,6 +207,6 @@ export function experimentTables(root: string): TableDef[] {
     const name = ddl.trim().split(/\s+/)[2]
     return {name, ddl, glob: globs[name], onFile: sources[name]}
   })
-  tables.push({name: 'best_advices', ddl: views, glob: '', onFile: () => []})
+  tables.push({name: 'best_advices', ddl: `${views}\n${indexes}`, glob: '', onFile: () => []})
   return tables
 }

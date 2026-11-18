@@ -1,3 +1,9 @@
+import {graph as outcomes} from './endpoints/graphs/outcomes/index.js'
+import {graph as window_bests} from './endpoints/graphs/window-bests/index.js'
+import {graph as difficulty} from './endpoints/graphs/difficulty/index.js'
+import {graph as improvements} from './endpoints/graphs/improvements/index.js'
+import {graph as advice_surprisal} from './endpoints/graphs/advice-surprisal/index.js'
+import {graph as advice_characters} from './endpoints/graphs/advice-characters/index.js'
 import {getSample, getSampleAsset} from './endpoints/samples/index.js'
 import Fastify from 'fastify'
 import {getTranscript} from './endpoints/transcripts/index.js'
@@ -32,6 +38,12 @@ export function createApi(directory) {
   for (const kind of ['files', 'tests']) app.get(`/api/${kind}/:id`, {
     schema: {querystring: {type:'object', properties:{start:{type:'integer', minimum:0, maximum:Number.MAX_SAFE_INTEGER, default:0}}}},
   }, async (request, reply) => (await getSampleAsset(db, request.params.id, request.query.start, kind)) ?? reply.code(404).send({error:'Not found'}))
+  app.get('/api/graphs/advice-characters', () => advice_characters(db))
+  app.get('/api/graphs/advice-surprisal', () => advice_surprisal(db))
+  app.get('/api/graphs/improvements', () => improvements(db))
+  app.get('/api/graphs/difficulty', () => difficulty(db))
+  app.get('/api/graphs/window-bests', () => window_bests(db))
+  app.get('/api/graphs/outcomes', () => outcomes(db))
   app.get('/api/runs/index',()=>runsIndex(db))
   app.get('/api/runs/:id/metadata',async(request,reply)=>{
     const run=await getRunMetadata(db,request.params.id)
