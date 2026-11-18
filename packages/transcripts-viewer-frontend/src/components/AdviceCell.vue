@@ -76,6 +76,6 @@ watch(measurement, (element, _, cleanup) => {
 .trajectory-toggle { margin:6px 0; padding:0; border:0; background:none; color:var(--viewer-muted); cursor:pointer; }
 .trajectory { display:block; width:100%; height:60px; }
 .advice-body { box-sizing:content-box; transition:height 200ms ease; }
-.advice-content { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
+.advice-content { font-family:ui-monospace, monospace; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
 .advice-measure { position:absolute; width:100%; visibility:hidden; pointer-events:none; z-index:-1; }
 </style>
