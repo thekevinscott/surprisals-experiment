@@ -144,11 +144,11 @@ watch(() => route.meta.run ? route.params.id : null, async (id, _previous, onCle
       <Column field="problem" header="Problem" sortable>
         <template #body="{data: row}"><button class="problem-link" @click="selectedProblem = row.problem">{{ row.problem }}</button></template>
       </Column>
-      <Column field="summary" header="Question">
+      <Column field="summary" header="Question / Solution">
         <template #body="{data: row}">
-          {{ row.summary }}
+          <div v-if="row.summary" class="summary-row"><b>Q</b><span>{{ row.summary }}</span></div>
           <hr v-if="row.summary && row.solution_summary" class="summary-divider" />
-          {{ row.solution_summary }}
+          <div v-if="row.solution_summary" class="summary-row"><b>S</b><span>{{ row.solution_summary }}</span></div>
         </template>
       </Column>
       <Column field="char" header="Char" sortable>
@@ -203,6 +203,8 @@ watch(() => route.meta.run ? route.params.id : null, async (id, _previous, onCle
 .advice-table :deep(table) { table-layout: fixed; width: 100%; }
 .advice-table :deep(th:first-child) { width: 8rem; }
 .advice-table :deep(td) { padding: 1.5rem; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+.summary-row { display:flex; align-items:baseline; gap:0.5rem; }
+.summary-row b { flex:none; width:0.75rem; }
 .summary-divider { border:0; border-top:1px solid var(--viewer-border); margin:0.75rem 0; }
 .advice-content { clear: both; margin: 0.75rem 0 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; line-height: 1.6; }
 .problem-link { border: 0; padding: 0; background: none; color: var(--viewer-link); font: inherit; text-decoration: underline; cursor: pointer; }
