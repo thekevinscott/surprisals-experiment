@@ -1,95 +1,83 @@
-// import {costSnapshot} from './lib/costs.js'
+import {getSample, getSampleAsset} from './endpoints/samples/index.js'
 import Fastify from 'fastify'
-import {createReadStream} from 'node:fs'
-import {realpath,stat} from 'node:fs/promises'
-import {join,relative,resolve} from 'node:path'
-import {readExperiment,readRunIndex,runSettings,runSummary,readRunDiagram,readSample} from './lib/experiment.js'
-import {ExperimentDatabase} from './lib/experiment-database.js'
-import {createEvents} from './lib/events.js'
-import {readProblem} from './lib/problem.js'
-import {runFile,sourceBytes} from './lib/run-files.js'
-import {createTranscriptReader} from './lib/transcript-blocks.js'
+import {getTranscript} from './endpoints/transcripts/index.js'
+import {getAdvice} from './endpoints/advices/index.js'
+import {getWindowForks} from './endpoints/window/index.js'
+import {getRunMetadata, getRunAdviceTrend, getRunWindows, getRunFork} from './endpoints/run/index.js'
+import {getProblem} from './endpoints/problems/index.js'
+import {adviceIndex, adviceHistory} from './endpoints/advice-index/index.js'
+import {runsIndex} from './endpoints/runs/index.js'
+import {createDatabase} from './lib/experiment-database.ts'
 
 export function createApi(directory) {
-  directory=resolve(directory)
-  const app=Fastify(), db=new ExperimentDatabase(directory), events=createEvents(), readTranscript=createTranscriptReader(db)
+  const app=Fastify({routerOptions:{maxParamLength:4096}})
+  let db
+  app.addHook('onReady',async()=>{db=await createDatabase(directory,process.env.INITALIZE,process.env.VIEWER_DB_PATH)})
+  app.addHook('onClose',async()=>{await db?.close()})
   app.addHook('onRequest',async(_request,reply)=>{reply.header('Cache-Control','no-store')})
-  app.addHook('preClose',async()=>{await events.close()})
-  app.addHook('onClose',async()=>{await db.close()})
-  app.setErrorHandler((error,_request,reply)=>reply.code(error.statusCode??(error.code==='ENOENT'?404:400)).send({error:error.message}))
-  const segment=value=>{
-    if(!value||value==='.'||value==='..'||/[/\\\0]/.test(value))throw Error('Invalid path segment')
-    return value
-  }
-  const rootFor=async id=>runFile(join(directory,'runs'),segment(id))
-  const turnPath=p=>`windows/${segment(p.window)}/forks/${segment(p.fork)}/turns/${segment(p.turn)}`
-  const wantsEvents=request=>request.headers.accept?.split(',').some(type=>type.trim().startsWith('text/event-stream'))
-  const endpoint=(path,load)=>app.get(path,async(request,reply)=>{
-    if(wantsEvents(request))return events.stream(request,reply,()=>load(request))
-    return load(request)
+  app.get('/api/transcripts/:id', {
+    schema: {querystring: {
+      type: 'object', required: ['start_inclusive', 'end_inclusive'],
+      properties: {
+        content_start: {type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, default: 0, description: 'Zero-based character offset within each original row; chunks are at most 32768 characters'},
+        start_inclusive: {type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: 'Zero-based first row, inclusive'},
+        end_inclusive: {type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: 'Zero-based last row, inclusive'},
+      },
+    }},
+  }, async (request, reply) => {
+    const transcript = await getTranscript(db, request.params.id, request.query.start_inclusive, request.query.end_inclusive, request.query.content_start)
+    return transcript ?? reply.code(404).send({error: 'Transcript not found'})
   })
-  const streamResources=(reply,urls)=>{
-    if(!Array.isArray(urls)||urls.some(url=>typeof url!=='string'||!/^\/api\/runs(?:\/|$)/.test(url)||/[?#\r\n]/.test(url)))throw Error('Expected an array of API resource paths')
-    return events.multiplex(reply,[...new Set(urls)],async url=>{
-      const response=await app.inject({method:'GET',url})
-      if(response.statusCode>=400)throw Object.assign(Error(response.json().error),{statusCode:response.statusCode})
-      return response.headers['content-type']?.startsWith('application/json') ? response.json() : response.body
-    })
-  }
-  app.get('/api/events',async(request,reply)=>streamResources(reply,JSON.parse(request.query.resources ?? '[]')))
-  app.post('/api/events',async(request,reply)=>streamResources(reply,request.body?.resources))
-  // endpoint('/api/runs/costs',()=>costSnapshot(db))
-  // endpoint('/api/runs/runpod-costs',()=>db.query('SELECT id,gpu,costPerHr,start,stop FROM pod_records ORDER BY path'))
-  endpoint('/api/runs',()=>readExperiment(db))
-  endpoint('/api/runs/index',()=>readRunIndex(db))
-  endpoint('/api/runs/:run/details',async request=>{
-    await rootFor(request.params.run)
-    return {row:await runSummary(db,request.params.run),warnings:[]}
+  app.get('/api/samples/:id', request => getSample(db, request.params.id))
+  for (const kind of ['files', 'tests']) app.get(`/api/${kind}/:id`, {
+    schema: {querystring: {type:'object', properties:{start:{type:'integer', minimum:0, maximum:Number.MAX_SAFE_INTEGER, default:0}}}},
+  }, async (request, reply) => (await getSampleAsset(db, request.params.id, request.query.start, kind)) ?? reply.code(404).send({error:'Not found'}))
+  app.get('/api/runs/index',()=>runsIndex(db))
+  app.get('/api/runs/:id/metadata',async(request,reply)=>{
+    const run=await getRunMetadata(db,request.params.id)
+    return run ?? reply.code(404).send({error:'Run not found'})
   })
-  endpoint('/api/runs/:run/summary',async request=>{
-    const warnings=new Set()
-    await rootFor(request.params.run)
-    return {row:await runSummary(db,request.params.run,warnings),warnings:[...warnings]}
+  app.get('/api/runs/:id/advice-trend',async(request,reply)=>{
+    const graph=await getRunAdviceTrend(db,request.params.id)
+    return graph ?? reply.code(404).send({error:'Run not found'})
   })
-  endpoint('/api/runs/:run',async request=>{
-    await rootFor(request.params.run)
-    return {diagram:await readRunDiagram(db,request.params.run)}
+  app.get('/api/windows/:id/advice-trend', async (request, reply) => {
+    const id = request.params.id
+    const graph = await getRunAdviceTrend(db, id.slice(0, id.lastIndexOf('/windows/')), id)
+    return graph ?? reply.code(404).send({error:'Window not found'})
   })
-  endpoint('/api/runs/:run/windows/:window/forks/:fork/turns/:turn/ts/:sample',async request=>{
-    const p=request.params,root=await rootFor(p.run)
-    await runFile(root,`${turnPath(p)}/ts/${segment(p.sample)}`)
-    return readSample(db,p.run,p)
+  app.get('/api/forks/:id/advice-trend', async (request, reply) => {
+    const id = request.params.id
+    const graph = await getRunAdviceTrend(db, id.slice(0, id.lastIndexOf('/windows/')),
+      id.slice(0, id.lastIndexOf('/forks/')), id, request.query.phase ?? 'parallel')
+    return graph ?? reply.code(404).send({error:'Fork not found'})
   })
-  const transcriptFor=async request=>relative(await realpath(directory),await runFile(await rootFor(request.params.run),request.params['*']))
-  endpoint('/api/runs/:run/transcripts/*',async request=>readTranscript.metadata(await transcriptFor(request)))
-  endpoint('/api/runs/:run/transcript-context/:count/*',async request=>{
-    const count=Number(request.params.count)
-    if(!Number.isSafeInteger(count)||count<0)throw Error('Invalid transcript context length')
-    return readTranscript.metadata(await transcriptFor(request),count)
+  app.get('/api/runs/:id/windows',async(request,reply)=>{
+    const windows=await getRunWindows(db,request.params.id)
+    return windows ?? reply.code(404).send({error:'Run not found'})
   })
-  endpoint('/api/runs/:run/transcript-blocks/:start/:end/*',async request=>{
-    const start=Number(request.params.start),end=Number(request.params.end)
-    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start)throw Error('Invalid block range')
-    return readTranscript.blocks(await transcriptFor(request),start,end)
+  app.get('/api/forks/:id/get-run-fork',async(request,reply)=>{
+    const fork=await getRunFork(db,request.params.id,request.query.phase)
+    return fork ?? reply.code(404).send({error:'Fork not found'})
   })
-  app.get('/api/runs/:run/files/*',async(request,reply)=>{
-    const pathFor=async()=>runFile(await rootFor(request.params.run),request.params['*'])
-    if(wantsEvents(request))return events.stream(request,reply,async()=>String(await sourceBytes(await pathFor())))
-    const path=await pathFor()
-    reply.type('text/plain; charset=utf-8').header('X-Content-Type-Options','nosniff')
-    return (await stat(path)).isDirectory()?sourceBytes(path):reply.send(createReadStream(path))
+  app.get('/api/windows/:id/forks',async(request,reply)=>{
+    const forks=await getWindowForks(db,request.params.id)
+    return forks ?? reply.code(404).send({error:'Window not found'})
   })
-  app.get('/api/runs/:run/problem/:file',async(request,reply)=>{
-    const load=async()=>{
-      await rootFor(request.params.run)
-      const settings=await runSettings(db,request.params.run)
-      const file=(await readProblem(db,directory,settings.problem_dir)).find(f=>f.name===request.params.file)
-      if(file?.text==null)throw Object.assign(Error('Problem file not recorded'),{statusCode:404})
-      return file.text
-    }
-    if(wantsEvents(request))return events.stream(request,reply,load)
-    reply.type('text/plain; charset=utf-8').header('X-Content-Type-Options','nosniff')
-    return load()
+  app.get('/api/advices/:id',async(request,reply)=>{
+    const advice=await getAdvice(db,request.params.id)
+    return advice ?? reply.code(404).send({error:'Advice not found'})
+  })
+  app.get('/api/advice/index',()=>adviceIndex(db))
+  app.get('/api/runs/:id/advice-history', request => adviceHistory(db, request.params.id))
+  app.get('/api/problems/:id', {schema: {querystring: {
+    type: 'object', properties: {
+      file: {type: 'string', enum: ['question.txt', 'input_output.json', 'solutions.json'], default: 'question.txt'},
+      start: {type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, default: 0},
+    },
+  }}}, async(request,reply)=>{
+    const problem=await getProblem(db,request.params.id,request.query.file,request.query.start)
+    return problem ?? reply.code(404).send({error:'Problem not found'})
   })
   return app
 }

@@ -1,11 +1,14 @@
 import Fastify from 'fastify'
+import compress from '@fastify/compress'
+import {cacheRequests} from './utils/cache-requests.js'
 import {Worker} from 'node:worker_threads'
 import {createEvents} from './lib/events.js'
 
 // One worker holds the single DirSQL instance for the experiment, off the HTTP
 // event loop. Reuse unfinished reads instead of queuing another copy.
 export function createWorkerApi(directory){
-  const app=Fastify(),events=createEvents(),pending=new Map(),inflight=new Map()
+  const app=Fastify({routerOptions:{maxParamLength:4096}}),events=createEvents(),pending=new Map(),inflight=new Map()
+  app.register(compress, {encodings: ['gzip'], threshold: 1024, globalDecompression: false, zlibOptions: {level: 1}})
   let sequence=0,worker
   function workerFor(){
     if(worker)return worker
@@ -53,6 +56,7 @@ export function createWorkerApi(directory){
   }
   app.addHook('onReady',async()=>{await workerFor().ready})
   app.addHook('onRequest',async(_request,reply)=>{reply.header('Cache-Control','no-store')})
+  cacheRequests(app)
   app.setErrorHandler((error,_request,reply)=>reply.code(error.statusCode??500).send({error:error.message}))
   app.addHook('preClose',async()=>events.close())
   app.addHook('onClose',async()=>{
@@ -63,13 +67,15 @@ export function createWorkerApi(directory){
     if(!Array.isArray(urls)||urls.some(url=>typeof url!=='string'||!/^\/api\/runs(?:\/|$)/.test(url)||/[?#\r\n]/.test(url)))throw Object.assign(Error('Expected an array of API resource paths'),{statusCode:400})
     return events.multiplex(reply,[...new Set(urls)],value)
   }
-  app.get('/api/events',async(request,reply)=>stream(reply,JSON.parse(request.query.resources??'[]')))
-  app.post('/api/events',async(request,reply)=>stream(reply,request.body?.resources))
-  app.get('/api/*',async(request,reply)=>{
-    if(request.headers.accept?.includes('text/event-stream'))return events.stream(request,reply,()=>value(request.url))
-    const response=await query(request.url)
-    if(response.type)reply.type(response.type)
-    return reply.code(response.status).send(Buffer.from(response.body))
+  app.after(() => {
+    app.get('/api/events',async(request,reply)=>stream(reply,JSON.parse(request.query.resources??'[]')))
+    app.post('/api/events',async(request,reply)=>stream(reply,request.body?.resources))
+    app.get('/api/*',async(request,reply)=>{
+      if(request.headers.accept?.includes('text/event-stream'))return events.stream(request,reply,()=>value(request.url))
+      const response=await query(request.url)
+      if(response.type)reply.type(response.type)
+      return reply.code(response.status).send(Buffer.from(response.body))
+    })
   })
   return app
 }

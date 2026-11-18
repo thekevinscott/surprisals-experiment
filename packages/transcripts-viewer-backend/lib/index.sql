@@ -1,7 +1,0 @@
-WITH runs AS (SELECT * FROM run_identity),
-strategies AS (SELECT strategy,count(*) AS count FROM runs GROUP BY strategy),
-problems AS (SELECT strategy,problem,count(*) AS count FROM runs GROUP BY strategy,problem)
-SELECT json_object('rows',json((SELECT json_group_array(json_object('id',id,'problem',problem,'strategy',strategy,
- 'relatedRuns',json((SELECT json_group_array(json_object('id',id,'problem',problem,'strategy',strategy)) FROM (SELECT * FROM runs x WHERE x.strategy=r.strategy AND x.problem=r.problem ORDER BY id))),
- 'problemOptions',json((SELECT json_group_array(json_object('value',problem,'description',count||' runs · '||strategy)) FROM problems p WHERE p.strategy=r.strategy)))) FROM (SELECT * FROM runs ORDER BY id) r)),
- 'strategyOptions',json((SELECT json_group_array(json_object('value',strategy,'description',count||' runs')) FROM strategies))) AS payload;

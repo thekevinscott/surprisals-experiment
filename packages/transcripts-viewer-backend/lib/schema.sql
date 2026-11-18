@@ -1,54 +1,156 @@
-CREATE TABLE pod_records (path TEXT PRIMARY KEY, id TEXT, gpu TEXT, costPerHr REAL, start TEXT, stop TEXT);
+CREATE TABLE runs (
+  id TEXT PRIMARY KEY, -- 'runs/<run>'
+  command TEXT,
+  created TEXT,
+  ended TEXT,
+  exit_code INTEGER,
+  error TEXT,
+  ended_by TEXT,
+  signal INTEGER,
+  git TEXT, -- JSON object
+  labnotes_version TEXT,
+  labnotes_command TEXT,
+  pid INTEGER,
+  pid_created REAL
+);
 
-CREATE TABLE stderr_files (path TEXT PRIMARY KEY, run TEXT, file TEXT, launched TEXT, mtime REAL);
-CREATE INDEX stderr_files_run ON stderr_files(run,file);
+CREATE TABLE params (
+  run_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(id),
+  "cap-strategy" TEXT,
+  "problem-dir" TEXT,
+  problem_id TEXT GENERATED ALWAYS AS (
+    json_extract('[' || replace(json_quote("problem-dir"), '/', '","') || ']', '$[#-1]')
+  ) STORED
+);
 
-CREATE TABLE identities (path TEXT PRIMARY KEY, run TEXT, kind TEXT, problem TEXT, body TEXT, error TEXT);
+CREATE TABLE invocations (
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  position INTEGER NOT NULL, -- zero-based index in run.json's invocations array
+  started TEXT,
+  ended TEXT,
+  exit_code INTEGER,
+  ended_by TEXT,
+  error TEXT,
+  git TEXT,
+  dirty INTEGER,
+  patch TEXT,
+  args TEXT, -- JSON array
+  labnotes_version TEXT,
+  labnotes_command TEXT,
+  stdout TEXT,
+  stderr TEXT,
+  PRIMARY KEY (run_id, position)
+);
 
-CREATE TABLE documents (path TEXT PRIMARY KEY, run TEXT, kind TEXT, window INTEGER, fork INTEGER, turn INTEGER, sample INTEGER, attempt INTEGER, advice TEXT, body TEXT, error TEXT, mtime REAL);
-CREATE INDEX documents_position ON documents(run,kind,window,fork,turn,sample,attempt);
-CREATE INDEX documents_advice ON documents(run,advice);
+CREATE TABLE settings (
+  run_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(id),
+  problem_dir TEXT,
+  output TEXT,
+  u_model TEXT,
+  u_thinking TEXT,
+  u_provider TEXT,
+  t_model TEXT,
+  t_provider TEXT,
+  cap_strategy TEXT,
+  scorer_base_url TEXT,
+  scorer_model TEXT,
+  t_samples INTEGER,
+  t_pool_size INTEGER,
+  t_sample_timeout REAL,
+  t_sample_retries INTEGER,
+  infra_retries INTEGER,
+  window_forks INTEGER,
+  fork_turns INTEGER,
+  window_solo_turns INTEGER,
+  max_u_turns INTEGER,
+  git_commit TEXT
+);
 
-CREATE TABLE advice_text (path TEXT PRIMARY KEY, run TEXT, advice TEXT, body TEXT);
-CREATE INDEX advice_text_advice ON advice_text(run,advice);
+CREATE TABLE advices (
+  id TEXT PRIMARY KEY, -- 'runs/<run>/advices/<hash>'
+  content TEXT NOT NULL,
+  score REAL,
+  tokens JSON
+);
 
-CREATE TABLE transcript_lines (run TEXT, path TEXT, kind TEXT, line INTEGER, offset INTEGER, length INTEGER, type TEXT, completion_id TEXT, cost REAL, incomplete INTEGER, billable INTEGER);
-CREATE INDEX transcript_lines_path ON transcript_lines(run,path,line);
+CREATE TABLE windows (
+  id TEXT PRIMARY KEY, -- 'runs/<run>/windows/<window>'
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  position INTEGER NOT NULL,
+  UNIQUE (run_id, position)
+);
 
-CREATE VIEW run_identity AS
-SELECT r.run AS id,coalesce(r.problem,s.problem,'Unknown') AS problem,
- coalesce(r.body->>'$.params."cap-strategy"',s.body->>'cap_strategy','Unknown') AS strategy
-FROM identities r LEFT JOIN identities s ON s.run=r.run AND s.kind='settings.json' WHERE r.kind='run.json';
+CREATE TABLE forks (
+  id        TEXT PRIMARY KEY,           -- 'runs/<run>/windows/W/forks/F'
+  window_id TEXT NOT NULL REFERENCES windows(id),
+  transcript_id TEXT UNIQUE REFERENCES transcripts(id),
+  position  INTEGER NOT NULL,           -- F
+  UNIQUE (window_id, position)
+);
 
-CREATE VIEW run_info AS
-SELECT r.run,r.body AS meta,coalesce(s.body,'{}') AS settings,coalesce(r.body->'$.invocations[#-1]',r.body) AS current,r.mtime
-FROM documents r LEFT JOIN documents s ON s.run=r.run AND s.kind='settings.json' WHERE r.kind='run.json';
+CREATE TABLE turns (
+  id       TEXT PRIMARY KEY,            -- 'runs/<run>/windows/W/forks/F/turns/N'
+  fork_id  TEXT NOT NULL REFERENCES forks(id),
+  transcript_position INTEGER, -- metadata.json u_messages: assistant reply row
+  position INTEGER NOT NULL,            -- N
+  UNIQUE (fork_id, position)
+);
 
-CREATE VIEW evaluated_turns AS
-SELECT d.run,'windows/'||d.window||'/forks/'||d.fork||'/turns/'||d.turn AS source,d.window,d.fork,d.turn,d.body AS metadata,d.mtime,
- a.body AS adviceMetadata,t.body AS advice,
- CASE WHEN d.window=0 THEN d.turn ELSE d.window*((i.settings->>'fork_turns')+(i.settings->>'window_solo_turns'))+d.turn END AS depth,
- CASE WHEN json_type(a.body,'$.score') IN ('integer','real') THEN a.body->>'score' END AS score
-FROM documents d LEFT JOIN run_info i ON i.run=d.run
-LEFT JOIN documents a ON a.run=d.run AND a.kind='advice.json' AND d.body->>'advice' GLOB 'advices/*' AND a.advice=substr(d.body->>'advice',9)
-LEFT JOIN advice_text t ON t.run=d.run AND d.body->>'advice' GLOB 'advices/*' AND t.advice=substr(d.body->>'advice',9)
-WHERE d.kind='metadata.json';
+CREATE TABLE turn_advice (
+  turn_id   TEXT NOT NULL UNIQUE REFERENCES turns(id),
+  advice_id TEXT NOT NULL REFERENCES advices(id)
+);
 
-CREATE VIEW usage_ranked AS
-SELECT *,row_number() OVER (PARTITION BY run,kind,
-  CASE WHEN completion_id IS NOT NULL AND completion_id != '' THEN completion_id ELSE path || ':' || line END,
-  CASE WHEN completion_id IS NOT NULL AND completion_id != '' THEN 1 ELSE 0 END
-  ORDER BY path,line) AS occurrence FROM transcript_lines WHERE billable;
+CREATE TABLE ts (
+  id        TEXT PRIMARY KEY,           -- 'runs/<run>/windows/W/forks/F/turns/N/ts/S'
+  turn_id   TEXT NOT NULL REFERENCES turns(id),
+  position  INTEGER NOT NULL,           -- S
+  UNIQUE (turn_id, position)
+);
 
-CREATE VIEW model_costs AS
-SELECT run,kind,CASE WHEN count(cost)=count(*) THEN sum(cost) END AS cost
-FROM usage_ranked WHERE occurrence=1 GROUP BY run,kind;
+CREATE TABLE t_attempts (
+  id        TEXT PRIMARY KEY,           -- 'runs/<run>/windows/W/forks/F/turns/N/ts/S/attempts/A'
+  turn_id   TEXT NOT NULL REFERENCES turns(id),
+  sample    INTEGER NOT NULL,           -- S
+  position  INTEGER NOT NULL,           -- A
+  exit_code INTEGER,                    -- NULL when timed out
+  timed_out INTEGER NOT NULL,
+  UNIQUE (turn_id, sample, position)
+);
 
-CREATE VIEW cost_rows AS
-WITH models AS MATERIALIZED (SELECT * FROM model_costs),
- launch_times AS (SELECT run,min(launched) AS launched FROM stderr_files GROUP BY run)
-SELECT i.run AS id,u.cost AS uCost,t.cost AS tCost,l.launched AS awsLaunched,i.current->>'ended' AS ended
-FROM run_info i
-LEFT JOIN models u ON u.run=i.run AND u.kind='u'
-LEFT JOIN models t ON t.run=i.run AND t.kind='t'
-LEFT JOIN launch_times l ON l.run=i.run;
+CREATE TABLE files (
+  id         TEXT PRIMARY KEY,          -- 'runs/<run>/windows/W/forks/F/turns/N/ts/S/attempts/A/src/<path>'
+  attempt_id TEXT NOT NULL REFERENCES t_attempts(id),
+  path       TEXT NOT NULL,             -- relative to the attempt's src/
+  content    TEXT NOT NULL,
+  UNIQUE (attempt_id, path)
+);
+
+CREATE TABLE test_results (
+  id     TEXT PRIMARY KEY,              -- 'runs/<run>/windows/W/forks/F/turns/N/ts/S/attempts/A/tests.json#<test>'
+  t_id   TEXT NOT NULL REFERENCES ts(id),
+  test   INTEGER NOT NULL,              -- test case number in the suite
+  stdout TEXT NOT NULL,
+  stderr TEXT NOT NULL,
+  passed INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  UNIQUE (t_id, test)
+);
+
+CREATE TABLE problems (
+  id TEXT PRIMARY KEY ON CONFLICT IGNORE,
+  "question.txt" TEXT,
+  "input_output.json" TEXT,
+  "solutions.json" TEXT
+);
+
+CREATE TABLE transcripts (
+  id TEXT PRIMARY KEY -- filepath relative to the experiment directory
+);
+
+CREATE TABLE transcript_rows (
+  transcript_id TEXT NOT NULL REFERENCES transcripts(id),
+  position INTEGER NOT NULL, -- zero-based newline position
+  content JSON NOT NULL,
+  PRIMARY KEY (transcript_id, position)
+);

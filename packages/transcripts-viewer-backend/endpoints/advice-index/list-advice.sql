@@ -1,0 +1,23 @@
+SELECT
+  problem,
+  MAX(run_id) FILTER (WHERE strategy = 'characters') AS char_run_id,
+  MAX(score) FILTER (WHERE strategy = 'characters') AS char,
+  MAX(content) FILTER (WHERE strategy = 'characters') AS char_content,
+  MAX(turn_id) FILTER (WHERE strategy = 'characters') AS char_turn_id,
+  MAX(window) FILTER (WHERE strategy = 'characters') AS char_window,
+  MAX(fork) FILTER (WHERE strategy = 'characters') AS char_fork,
+  MAX(sequential_turn) FILTER (WHERE strategy = 'characters') AS char_turn,
+  MAX(total_turns) FILTER (WHERE strategy = 'characters') AS char_total_turns,
+  MAX(run_id) FILTER (WHERE strategy = 'surprisal') AS surprisal_run_id,
+  MAX(score) FILTER (WHERE strategy = 'surprisal') AS surprisal,
+  MAX(content) FILTER (WHERE strategy = 'surprisal') AS surprisal_content,
+  MAX(turn_id) FILTER (WHERE strategy = 'surprisal') AS surprisal_turn_id,
+  MAX(window) FILTER (WHERE strategy = 'surprisal') AS surprisal_window,
+  MAX(fork) FILTER (WHERE strategy = 'surprisal') AS surprisal_fork,
+  MAX(sequential_turn) FILTER (WHERE strategy = 'surprisal') AS surprisal_turn,
+  MAX(total_turns) FILTER (WHERE strategy = 'surprisal') AS surprisal_total_turns,
+  ABS(MAX(sequential_turn) FILTER (WHERE strategy = 'characters')
+    - MAX(sequential_turn) FILTER (WHERE strategy = 'surprisal')) AS turn_diff
+FROM best_advice_per_problem
+GROUP BY problem
+ORDER BY problem;
