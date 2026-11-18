@@ -24,4 +24,6 @@ const link = inject('runLink')
 </template>
 <style scoped>
 .turn-block { background: var(--viewer-gray); --p-panel-header-padding: 2px 4px; --p-panel-content-padding: 0 4px 4px; }
+.turn-block.summary-right :deep(> .p-panel-header .panel-label > strong) { flex: 0 0 5rem; }
+.turn-block.summary-right :deep(> .p-panel-header .panel-summary) { flex: 1; margin-left: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); }
 </style>
