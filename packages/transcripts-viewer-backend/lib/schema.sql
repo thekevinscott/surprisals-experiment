@@ -141,7 +141,9 @@ CREATE TABLE problems (
   id TEXT PRIMARY KEY ON CONFLICT IGNORE,
   "question.txt" TEXT,
   "input_output.json" TEXT,
-  "solutions.json" TEXT
+  "solutions.json" TEXT,
+  summary TEXT,
+  solution_summary TEXT
 );
 
 CREATE TABLE transcripts (

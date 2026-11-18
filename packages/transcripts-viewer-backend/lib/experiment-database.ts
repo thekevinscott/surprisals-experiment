@@ -56,12 +56,14 @@ export function experimentTables(root: string): TableDef[] {
       if (!problemDir) return []
       // Run commands resolve problem-dir from the repository's surprisals_experiment directory.
       const problem = resolve(root, '../../surprisals_experiment', problemDir)
-      const text = (name: string) => {
-        try { return readFileSync(join(problem, name), 'utf8') }
+      const text = (name: string | URL) => {
+        try { return readFileSync(name instanceof URL ? name : join(problem, name), 'utf8') }
         catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
       }
       return [{id: basename(problem), 'question.txt': text('question.txt'),
-        'input_output.json': text('input_output.json'), 'solutions.json': text('solutions.json')}]
+        'input_output.json': text('input_output.json'), 'solutions.json': text('solutions.json'),
+        summary: text(new URL(`./question-summaries/${basename(problem)}.md`, import.meta.url))?.trim() ?? null,
+        solution_summary: text(new URL(`./solution-summaries/${basename(problem)}.md`, import.meta.url))?.trim() ?? null}]
     },
     transcripts: path => [{id: id(path)}],
     // A final newline ends the last line; it does not start another.

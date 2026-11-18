@@ -1,5 +1,7 @@
 SELECT
   problem,
+  problems.summary AS summary,
+  problems.solution_summary AS solution_summary,
   MAX(run_id) FILTER (WHERE strategy = 'characters') AS char_run_id,
   MAX(score) FILTER (WHERE strategy = 'characters') AS char,
   MAX(content) FILTER (WHERE strategy = 'characters') AS char_content,
@@ -19,5 +21,6 @@ SELECT
   ABS(MAX(sequential_turn) FILTER (WHERE strategy = 'characters')
     - MAX(sequential_turn) FILTER (WHERE strategy = 'surprisal')) AS turn_diff
 FROM best_advice_per_problem
+LEFT JOIN problems ON problems.id = best_advice_per_problem.problem
 GROUP BY problem
 ORDER BY problem;
