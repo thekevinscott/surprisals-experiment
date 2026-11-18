@@ -6,6 +6,7 @@ import {transcriptFile} from '../composables/transcriptFile.js'
 import PythonCode from './PythonCode.vue'
 import JsonContent from './JsonContent.vue'
 import JsonlContent from './JsonlContent.vue'
+import InputOutputContent from './InputOutputContent.vue'
 import SolutionsContent from './SolutionsContent.vue'
 const props=defineProps({name:String,text:String,line:String})
 const kind=computed(()=>matchFile(props.name))
@@ -13,6 +14,7 @@ const messages=computed(()=>kind.value==='transcript'?transcriptFile(props.text,
 </script>
 <template>
   <TranscriptView v-if="kind==='transcript'" :messages="messages" :source="name" :initial-line="line" />
+  <InputOutputContent v-else-if="kind==='input-output'" :text="text" />
   <SolutionsContent v-else-if="kind==='solutions'" :text="text" />
   <JsonContent v-else-if="kind==='json'" :text="text" />
   <JsonlContent v-else-if="kind==='jsonl'" :text="text" :line="line" />

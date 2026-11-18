@@ -2,12 +2,12 @@
 import {computed, inject} from 'vue'
 import {openFile} from '../composables/filePreview.js'
 import {testCaseBlocks} from '../composables/outcomes.js'
-const props=defineProps({passed: Number, total: Number, cases: Array, source: String, unit: {type: String, default: 'tests'}})
+const props=defineProps({passed: Number, total: Number, cases: Array, source: String, selectCase:Function, unit: {type: String, default: 'tests'}})
 const sourceUrl=inject('sourceUrl',()=>undefined)
 const blocks=computed(()=>testCaseBlocks(props.cases))
 const target=computed(()=>props.source && sourceUrl(props.source))
-const clickable=computed(()=>!!props.cases && !!target.value)
-function openCase(index) { openFile(target.value,{testCase:index}) }
+const clickable=computed(()=>!!props.cases && (!!target.value || !!props.selectCase))
+function openCase(index) { if (props.selectCase) props.selectCase(props.cases[index].index); else openFile(target.value,{testCase:index}) }
 </script>
 <template>
   <span class="pass-blocks" :style="{'--test-count':blocks.length,'--gap-count':Math.max(1,blocks.length-1)}" :role="clickable ? 'group' : 'img'" :aria-label="`${passed}/${total} ${unit} passed`" :title="`${passed}/${total} ${unit} passed`">

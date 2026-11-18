@@ -2,24 +2,24 @@
 import { turnSummary } from '../composables/outcomes.js'
 import { inject } from 'vue'
 import TranscriptButton from './TranscriptButton.vue'
+import TurnSummary from './TurnSummary.vue'
 import ContentPanel from './ContentPanel.vue'
-import Button from 'primevue/button'
-import {openAdvice as showAdvice} from '../composables/filePreview.js'
+import RunTranscriptButton from './RunTranscriptButton.vue'
+import TurnResults from './TurnResults.vue'
 import TTranscripts from './TTranscripts.vue'
-const props=defineProps({ turn: Object })
-const sourceUrl=inject('sourceUrl')
-const uTurnContext=inject('uTurnContext')
-function openAdvice() {
-  showAdvice({sourceUrl,uNavigation:()=>uTurnContext(props.turn.source)})
-}
-const link = inject('runLink')
+const props=defineProps({ turn: Object, shell: Boolean })
+const link = inject('runLink', null)
 </script>
 <template>
-  <ContentPanel :collapsible="false" class="turn-block" :data-turn="turn.id" :title="`U · turn ${turn.id}`" :href="link(turn.source)" :metadata="{'metadata.json':turn.metadata,'advice.json':turn.adviceMetadata}">
-    <template #summary><span>{{ turnSummary(turn) }}</span></template>
-    <template #actions><Button class="icon-button" v-if="turn.advice != null" text size="small" label="💡" aria-label="Open advice" title="Open advice" @click="openAdvice" /><TranscriptButton :source="turn.transcriptPath" :turn-source="turn.source" :turn-metadata="turn.metadata" label="💬" /></template>
-    <p v-if="turn.error" class="turn-error" role="status">U failed: {{ turn.error }}</p>
-    <TTranscripts :samples="turn.samples ?? []" :columns="turn.sampleColumns" />
+  <ContentPanel :summary-right="shell" :collapsible="shell" :state-key="shell ? turn.id : undefined" class="turn-block" :data-turn="turn.position ?? turn.id" :title="`U · turn ${turn.position ?? turn.id}`" :href="shell ? undefined : link(turn.source)" :metadata="shell ? undefined : {'metadata.json':turn.metadata,'advice.json':turn.adviceMetadata}">
+    <template #summary><TurnSummary v-if="shell" :turn="turn" /><span v-else>{{ turnSummary(turn) }}</span></template>
+    <template #actions>
+      <RunTranscriptButton v-if="shell" :transcript-id="turn.transcript_id" :position="turn.transcript_position" />
+      <TranscriptButton v-else :source="turn.transcriptPath" :turn-source="turn.source" :turn-metadata="turn.metadata" label="💬" />
+    </template>
+    <p v-if="!shell && turn.error" class="turn-error" role="status">U failed: {{ turn.error }}</p>
+    <TurnResults v-if="shell" :samples="turn.samples ?? []" />
+    <TTranscripts v-else :samples="turn.samples ?? []" :columns="turn.sampleColumns" />
   </ContentPanel>
 </template>
 <style scoped>

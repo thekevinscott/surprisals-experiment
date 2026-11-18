@@ -2,7 +2,7 @@
 import {useJsonQuery} from '../composables/queryState.js'
 import { computed, ref, useId, onMounted, onUnmounted } from 'vue'
 
-const props = defineProps({ chartData:Object, stateKey:{type:String,default:'main'}, rangeKey:String, xZoom:{type:Boolean,default:true}, allPoints:Boolean, clickable:Boolean, fullWidth:Boolean, plotWidth:{type:Number,default:840}, kind: { type: String, required: true }, controls:{type:Boolean,default:true} })
+const props = defineProps({ chartData:Object, stateKey:{type:String,default:'main'}, rangeKey:String, xZoom:{type:Boolean,default:true}, allPoints:Boolean, clickable:Boolean, fullWidth:Boolean, plotWidth:{type:Number,default:840}, kind: { type: String, required: true }, showLegend:{type:Boolean,default:true}, controls:{type:Boolean,default:true} })
 const emit = defineEmits(['open-turn'])
 const pointTurn = (series,point) => series.targets[point[0]]
 function openPoint(series,point) { if(props.clickable)emit('open-turn',pointTurn(series,point)) }
@@ -19,6 +19,7 @@ const xKnob = ref(null)
 const knob = ref(null)
 const clipId = useId()
 const dots = control('dots',true)
+const legendExpanded = useJsonQuery('chart:legend', true)
 const highlightedSeries = ref(null)
 const logarithmic = control('log',false)
 const exitOf = s => s.exit_code ?? undefined
@@ -54,7 +55,8 @@ const chartKey = computed(() => props.kind === 'advice' && unit.value === 'bits'
 const points = s => props.allPoints && props.kind === 'advice' ? s.scored : s[props.kind]
 const domain = computed(() => domains.value[chartKey.value] || { x: [0, 250], y: [0, 54] })
 const xrange = computed(() => xRange.value || domain.value.x)
-const yrange = computed(() => range.value || domain.value.y)
+const defaultYRange = computed(() => logarithmic.value && domain.value.logY ? domain.value.logY : domain.value.y)
+const yrange = computed(() => range.value || defaultYRange.value)
 const ymin = computed(() => yrange.value[0])
 const ymax = computed(() => yrange.value[1])
 const yticks = computed(() => {
@@ -86,7 +88,7 @@ function slideX(event) {
 }
 const scale = v => logarithmic.value ? Math.log1p(v) : v
 const y = v => 240 - (scale(v) - scale(ymin.value)) / (scale(ymax.value) - scale(ymin.value)) * 210
-const [d0, d1] = [() => domain.value.y[0], () => domain.value.y[1]]
+const [d0, d1] = [() => Math.min(defaultYRange.value[0], ymin.value), () => Math.max(defaultYRange.value[1], ymax.value)]
 const sliderY = v => 240 - (v - d0()) / (d1() - d0()) * 210
 const sliderValue = py => d0() + (240 - py) / 210 * (d1() - d0())
 function grab(which, event) {
@@ -166,20 +168,25 @@ function path(s) {
 
       </g>
     </svg>
-    <p v-if="allPoints && fullWidth" class="outcome-legend">● T passed · ○ T failed / incomplete</p>
-    <div v-if="allPoints && fullWidth" class="window-chart-legend" aria-label="Window and fork legend">
+    <p v-if="showLegend && allPoints && fullWidth" class="outcome-legend">● T passed · ○ T failed / incomplete</p>
+    <details v-if="showLegend && allPoints && fullWidth" class="legend-disclosure" :open="legendExpanded" @toggle="legendExpanded = $event.target.open">
+      <summary>Window and fork legend</summary>
+    <div class="window-chart-legend" aria-label="Window and fork legend">
       <section v-for="[window,series] in legendWindows" :key="window" class="legend-window">
         <strong>Window {{ window }}</strong>
         <div v-for="s in series" :key="s.cell" class="legend-fork" :class="{continues:s.continues}" :title="s.continues ? 'Continues into solo phase' : undefined" tabindex="0" @mouseenter="highlightedSeries=s.cell" @mouseleave="highlightedSeries=null" @focus="highlightedSeries=s.cell" @blur="highlightedSeries=null" :style="{borderColor:s.continues ? 'var(--viewer-pass)' : s.color}"><span :style="{background:s.color}"></span>Fork {{ s.fork }}<b v-if="s.continues" class="continuation-label">Continues</b><small v-if="s.scored.length">{{ s.scored.at(-1)[1].toLocaleString(undefined,{maximumFractionDigits:3}) }}</small></div>
       </section>
     </div>
-    <ul v-else class="chart-legend">
+    </details>
+    <ul v-else-if="showLegend" class="chart-legend">
       <li v-for="s in visible" :key="s.cell"><span :style="{background:s.color}"></span>{{ s.label ?? `${s.problem} ${s.cell.split('-').slice(2).join('-')}` }}{{ kind === 'advice' ? (points(s).length ? ` · ${endPoint(s)[1].toLocaleString(undefined,{maximumFractionDigits:1})}` : (allPoints ? ' · no scored advice' : ' · no all-samples pass')) : '' }} {{ statusMark(s) }}</li>
     </ul>
   </div>
 </template>
 
 <style scoped>
+.legend-disclosure { position: absolute; top: 4px; right: 4px; max-width: calc(100% - 125px); border-radius: 6px; background: color-mix(in srgb, var(--viewer-surface) 94%, transparent); }
+.legend-disclosure summary { cursor: pointer; font-size: 12px; color: var(--viewer-muted); padding: 4px 0; }
 .cell-chart { position:relative; width: 100%; margin: 4px 0; }
 .filters { display:flex; align-items:center; gap:5px; font-size:11px; min-height:30px; flex-wrap:wrap; }
 button { border:1px solid var(--viewer-border); border-radius:4px; padding:2px 7px; background:var(--viewer-surface); color:var(--viewer-text); }
@@ -207,7 +214,7 @@ svg .axis-title { font-size:10px; }
 .series-dimmed { opacity:.15; }
 .full-width svg .series-highlighted > path { stroke-width:2; }
 .legend-fork:hover,.legend-fork:focus-visible { background:var(--viewer-gray);outline:1px solid currentColor; }
-.window-chart-legend { position:absolute;top:4px;right:4px;display:flex;gap:10px;max-width:calc(100% - 125px);overflow-x:auto;padding:6px;border-radius:6px;background:color-mix(in srgb, var(--viewer-surface) 94%, transparent);font-size:12px; }
+.window-chart-legend { display:flex;gap:10px;overflow-x:auto;padding:6px;font-size:12px; }
 .legend-window { display:flex;flex-direction:column;gap:4px;min-width:100px; }
 .legend-window > strong { text-align:center; }
 .legend-fork { display:flex;align-items:center;gap:5px;border:1px solid;border-radius:4px;padding:3px 5px;white-space:nowrap; }
