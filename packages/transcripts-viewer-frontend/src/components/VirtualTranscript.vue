@@ -1,0 +1,146 @@
+<script setup>
+import {computed, nextTick, onUnmounted, reactive, ref, watch} from 'vue'
+import {useVirtualizer} from '@tanstack/vue-virtual'
+import {transcriptRowText} from '../utils/transcript-row.js'
+import TranscriptMessage from './TranscriptMessage.vue'
+import {queryError} from '../utils/query-error.js'
+const props = defineProps({transcriptId: String, position: Number})
+const viewport = ref(null), total = ref(0), ready = ref(false)
+const rows = reactive(new Map()), error = ref(''), loading = ref(false)
+onUnmounted(() => rows.clear())
+const virtualizer = useVirtualizer(computed(() => ({
+  count: total.value,
+  getScrollElement: () => viewport.value,
+  estimateSize: () => 240,
+  overscan: 5,
+})))
+// Preserve the visible text when a previously measured loading row above it
+// receives its real height, including during upward scrolling.
+virtualizer.value.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) =>
+  item.end <= instance.getScrollOffset()
+const items = computed(() => virtualizer.value.getVirtualItems())
+const height = computed(() => virtualizer.value.getTotalSize())
+const range = computed(() => {
+  if (!ready.value || !items.value.length) return null
+  const index = items.value[0].index
+  return `${index}:${items.value.at(-1).index - index + 1}`
+})
+// Fetch one original row at a time. Both row bounds are zero-based and inclusive.
+// Oversized rows use bounded transport chunks; only complete, unchanged records render.
+async function requestRow(id, index, signal) {
+  const chunks = []
+  let contentStart = 0
+  while (true) {
+    const url = `/api/transcripts/${encodeURIComponent(id)}?start_inclusive=${index}&end_inclusive=${index}&content_start=${contentStart}`
+    const timeout = new AbortController()
+    const timer = setTimeout(() => timeout.abort(new Error(`Query exceeded 500 ms: ${url}`)), 500)
+    try {
+      const response = await fetch(url, {signal: AbortSignal.any([signal, timeout.signal]), cache: 'no-store'})
+      if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
+      const result = await response.json()
+      const row = result.rows[0]
+      if (!row) return {total: result.total, row: null}
+      chunks.push(row.content)
+      if (row.next >= row.content_length) return {total: result.total, row: {content: chunks.join('')}}
+      contentStart = row.next
+    } catch (cause) {
+      throw timeout.signal.aborted ? timeout.signal.reason : cause
+    } finally { clearTimeout(timer) }
+  }
+}
+function requestScope(onCleanup) {
+  const controller = new AbortController()
+  let active = true
+  onCleanup(() => {active = false; controller.abort()})
+  return {controller, active: () => active}
+}
+watch(() => props.transcriptId, async (id, _previous, onCleanup) => {
+  ready.value = false; total.value = 0; rows.clear(); error.value = ''; loading.value = true
+  const index = props.position ?? 0
+  const scope = requestScope(onCleanup)
+  try {
+    const result = await requestRow(id, index, scope.controller.signal)
+    if (!scope.active()) return
+    total.value = Math.min(result.total, props.position == null ? result.total : props.position + 1)
+    if (result.row) rows.set(index, result.row)
+    await nextTick()
+    virtualizer.value.scrollToIndex(Math.min(index, Math.max(0, result.total - 1)), {align: 'start'})
+    ready.value = true
+  } catch (cause) {
+    if (scope.active()) error.value = queryError(cause, scope.controller.signal)
+  } finally {
+    if (scope.active()) loading.value = false
+  }
+}, {immediate: true})
+watch(range, async (value, _previous, onCleanup) => {
+  if (!value) return
+  const [index, offset] = value.split(':').map(Number)
+  if (Array.from({length: offset}, (_, i) => index + i).every(i => rows.has(i))) { loading.value = false; return }
+  const scope = requestScope(onCleanup)
+  error.value = ''; loading.value = true
+  try {
+    for (let position = index; position < index + offset; position++) {
+      if (rows.has(position)) continue
+      const result = await requestRow(props.transcriptId, position, scope.controller.signal)
+      if (!scope.active()) return
+      if (result.row) rows.set(position, result.row)
+    }
+  } catch (cause) {
+    if (scope.active()) error.value = queryError(cause, scope.controller.signal)
+  } finally {
+    if (scope.active()) loading.value = false
+  }
+})
+function rowText(index) {
+  const row = rows.get(index)
+  if (!row) return null
+  return transcriptRowText(row.content)
+}
+function rowRole(index) {
+  try { const record = JSON.parse(rowText(index)); return record.role ?? record.message?.role ?? record.type ?? 'record' } catch { return 'record' }
+}
+const roles = computed(() => [...new Set([...rows.keys()].map(rowRole))])
+function measure(element) { if (element) virtualizer.value.measureElement(element) }
+</script>
+<template>
+  <p v-if="error" role="alert">{{ error }}</p>
+  <div class="transcript-loading" role="status"><span v-if="loading">Loading transcript…</span></div>
+  <div class="transcript-toolbar"><span>{{ total }} records</span><div class="role-legend" aria-label="Transcript roles (loaded records)"><small>Loaded roles</small><span v-for="role in roles" :key="role" :class="`message-${role}`"><i aria-hidden="true"></i>{{ role }}</span></div></div>
+  <nav class="block-navigation" aria-label="Transcript blocks">
+    <button v-for="index in total" :key="index" :class="`message-${rowRole(index - 1)}`" :aria-label="`Jump to record ${index}`" @click="virtualizer.scrollToIndex(index - 1, {align: 'start'})">{{ index }}</button>
+  </nav>
+  <div ref="viewport" class="virtual-transcript" tabindex="0" aria-label="Transcript rows">
+    <div :style="{height: `${height}px`, position: 'relative', width: '100%'}">
+      <article v-for="item in items" :key="item.key" :ref="measure" :data-index="item.index"
+        :data-transcript-row="item.index" :class="{selected: item.index === position}"
+        :style="{position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)`}">
+        <TranscriptMessage v-if="rowText(item.index) !== null" class="transcript-record"
+          :class="`message-${rowRole(item.index)}`" :label="`${item.index + 1} · ${rowRole(item.index)}`"
+          :state-key="`${transcriptId}/row/${item.index}`" :text="rowText(item.index)" />
+        <p v-else class="placeholder">Loading row…</p>
+      </article>
+    </div>
+    <p v-if="ready && !total">Empty transcript.</p>
+  </div>
+</template>
+<style scoped>
+.role-legend { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.role-legend > span { display:inline-flex; align-items:center; gap:4px; }
+.role-legend i { width:10px; height:10px; background:var(--transcript-border,var(--viewer-border)); }
+.transcript-toolbar { display:flex; justify-content:space-between; font-size:12px; padding:4px; }
+.block-navigation { display:flex; gap:4px; overflow-x:auto; padding:4px; }
+.block-navigation button { flex:none; min-width:26px; padding:4px; cursor:pointer; border:1px solid var(--transcript-border,var(--viewer-border)); border-radius:4px; background:var(--viewer-gray); color:var(--viewer-text); }
+
+.transcript-loading { height: 22px; font-size: 12px; color: var(--viewer-muted); }
+.virtual-transcript { height: 65vh; overflow: auto; contain: strict; overflow-anchor: none; scroll-behavior: auto; overscroll-behavior: contain; }
+article { box-sizing: border-box; border-bottom: 1px solid var(--viewer-border); padding: 8px; }
+article.selected { background:color-mix(in srgb, var(--viewer-link) 10%, transparent); }
+.transcript-record { border-left: 3px solid var(--transcript-border, var(--viewer-border)); }
+.message-system { --transcript-border: #a3aec0; }
+.message-user { --transcript-border: #7096cd; }
+.message-assistant { --transcript-border: #79a58b; }
+.message-toolResult, .message-tool { --transcript-border: #c0a46a; }
+.row-number { font-size: 11px; color: var(--viewer-muted); }
+pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1em; font-size: 12px; }
+.placeholder { min-height: 210px; }
+</style>
