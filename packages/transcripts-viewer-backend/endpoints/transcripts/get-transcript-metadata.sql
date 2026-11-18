@@ -5,7 +5,15 @@ SELECT transcripts.id, COUNT(transcript_rows.position) AS total,
     FILTER (WHERE transcript_rows.position IS NOT NULL) AS roles,
   json_group_array(CASE WHEN json_extract(transcript_rows.content, '$.role') = 'assistant'
     AND json_type(transcript_rows.content, '$.reasoning') = 'text'
-    AND length(json_extract(transcript_rows.content, '$.reasoning')) > 0 THEN 1 ELSE 0 END
+    AND length(json_extract(transcript_rows.content, '$.reasoning')) > 0 THEN 1 ELSE (
+      SELECT COUNT(*) FROM json_each(CASE
+        WHEN json_type(transcript_rows.content, '$.message.content') = 'array'
+          THEN json_extract(transcript_rows.content, '$.message.content')
+        WHEN json_type(transcript_rows.content, '$.content') = 'array'
+          THEN json_extract(transcript_rows.content, '$.content')
+        ELSE '[]' END) AS part
+      WHERE CASE WHEN part.type = 'object' THEN json_extract(part.value, '$.type') END = 'thinking'
+    ) END
     ORDER BY transcript_rows.position) FILTER (WHERE transcript_rows.position IS NOT NULL) AS has_reasoning
 FROM transcripts
 LEFT JOIN transcript_rows ON transcript_rows.transcript_id = transcripts.id

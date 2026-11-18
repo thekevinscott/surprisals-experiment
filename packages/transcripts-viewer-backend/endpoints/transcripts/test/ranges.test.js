@@ -45,5 +45,9 @@ test('first response supplies ordered roles and split flags, including incomplet
     assert.deepEqual(response.roles, ['assistant', 'user', 'session', 'record', 'record', 'assistant'])
     assert.deepEqual(response.has_reasoning, [1, 0, 0, 0, 0, 0])
     assert.equal(response.total, 6)
+    sqlite.prepare('INSERT INTO transcript_rows VALUES (?, ?, ?)').run('roles', 6, JSON.stringify({message:{role:'assistant',content:[{type:'thinking',thinking:''},{type:'text',text:'body'},{type:'thinking',thinking:'second'}]}}))
+    const split = await getTranscript(db, 'roles', 0, 0)
+    assert.equal(split.roles[6], 'assistant')
+    assert.equal(split.has_reasoning[6], 2)
   } finally { sqlite.close() }
 })
