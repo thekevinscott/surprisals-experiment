@@ -112,7 +112,7 @@ function measure(element) { if (element) virtualizer.value.measureElement(elemen
   <div ref="viewport" class="virtual-transcript" tabindex="0" aria-label="Transcript rows">
     <div :style="{height: `${height}px`, position: 'relative', width: '100%'}">
       <article v-for="item in items" :key="item.key" :ref="measure" :data-index="item.index"
-        :data-transcript-row="item.index" :class="{selected: item.index === position}"
+        :data-transcript-row="item.index"
         :style="{position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)`}">
         <TranscriptMessage v-if="rowText(item.index) !== null" class="transcript-record"
           :class="`message-${rowRole(item.index)}`" :label="`${item.index + 1} · ${rowRole(item.index)}`"
@@ -124,18 +124,18 @@ function measure(element) { if (element) virtualizer.value.measureElement(elemen
   </div>
 </template>
 <style scoped>
+:is(.role-legend > span, .block-navigation button, .transcript-record) { --transcript-color:color-mix(in srgb, var(--transcript-border, var(--viewer-border)) 18%, var(--viewer-surface)); }
 .role-legend { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
 .role-legend > span { display:inline-flex; align-items:center; gap:4px; }
-.role-legend i { width:10px; height:10px; background:var(--transcript-border,var(--viewer-border)); }
+.role-legend i { width:10px; height:10px; background:var(--transcript-color); }
 .transcript-toolbar { display:flex; justify-content:space-between; font-size:12px; padding:4px; }
 .block-navigation { display:flex; gap:4px; overflow-x:auto; padding:4px; }
-.block-navigation button { flex:none; min-width:26px; padding:4px; cursor:pointer; border:1px solid var(--transcript-border,var(--viewer-border)); border-radius:4px; background:var(--viewer-gray); color:var(--viewer-text); }
+.block-navigation button { flex:none; min-width:26px; padding:4px; cursor:pointer; border:1px solid var(--transcript-border,var(--viewer-border)); border-radius:4px; background:var(--transcript-color); color:var(--viewer-text); }
 
 .transcript-loading { height: 22px; font-size: 12px; color: var(--viewer-muted); }
 .virtual-transcript { height: 65vh; overflow: auto; contain: strict; overflow-anchor: none; scroll-behavior: auto; overscroll-behavior: contain; }
 article { box-sizing: border-box; border-bottom: 1px solid var(--viewer-border); padding: 8px; }
-article.selected { background:color-mix(in srgb, var(--viewer-link) 10%, transparent); }
-.transcript-record { border-left: 3px solid var(--transcript-border, var(--viewer-border)); }
+.transcript-record { background:var(--transcript-color); --p-panel-background:var(--transcript-color); border-left: 3px solid var(--transcript-border, var(--viewer-border)); }
 .message-system { --transcript-border: #a3aec0; }
 .message-user { --transcript-border: #7096cd; }
 .message-assistant { --transcript-border: #79a58b; }
