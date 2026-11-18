@@ -71,19 +71,16 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
         <button class="trajectory-toggle" :aria-expanded="trajectoryOpen" @click="trajectoryOpen = !trajectoryOpen; hoveredPoint = null">{{ trajectoryOpen ? '▾' : '▸' }} Graph</button>
         <span v-if="hoveredPoint != null" role="tooltip">Turn {{ history[hoveredPoint].turn }} · Best advice: {{ history[hoveredPoint].best_advice.toLocaleString(undefined, {maximumFractionDigits: 3}) }} {{ surprisal ? 'bits' : 'chars' }}</span>
       </div>
-      <svg v-show="trajectoryOpen" class="trajectory" viewBox="0 0 300 60" preserveAspectRatio="none" role="group" :aria-label="`${label}: best advice trajectory`">
-        <title>Best advice over turns 1–{{ totalTurns }}. Selected turn {{ current?.turn }}: {{ current?.best_advice }}</title>
-        <template v-if="trajectory">
-          <path :d="trajectory.path" fill="none" stroke="var(--viewer-link)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
-          <g v-for="(point, i) in trajectory.points" :key="i" class="trajectory-point" role="button" tabindex="0" :aria-label="`Select turn ${history[i].turn}: best advice ${history[i].best_advice} ${surprisal ? 'bits' : 'chars'}`" :aria-pressed="i === selected"
-            @mouseenter="hoveredPoint = i" @mouseleave="hoveredPoint = null" @focus="hoveredPoint = i" @blur="hoveredPoint = null"
-            @click="selected = i" @keydown.enter.prevent="selected = i" @keydown.space.prevent="selected = i">
-            <title>Turn {{ history[i].turn }} · Best advice: {{ history[i].best_advice }} {{ surprisal ? 'bits' : 'chars' }}</title>
-            <circle :cx="point.x" :cy="point.y" :r="i === selected ? 3 : 1.5" :fill="i === selected ? 'var(--viewer-text)' : 'var(--viewer-link)'" />
-            <circle :cx="point.x" :cy="point.y" r="3" fill="transparent" />
-          </g>
-        </template>
-      </svg>
+      <div v-show="trajectoryOpen" class="trajectory-plot">
+        <svg class="trajectory" viewBox="0 0 300 60" preserveAspectRatio="none" role="group" :aria-label="`${label}: best advice trajectory`">
+          <title>Best advice over turns 1–{{ totalTurns }}. Selected turn {{ current?.turn }}: {{ current?.best_advice }}</title>
+          <path v-if="trajectory" :d="trajectory.path" fill="none" stroke="var(--viewer-link)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+        </svg>
+        <button v-for="(point, i) in trajectory?.points ?? []" :key="i" class="trajectory-point" :style="{left: `${point.x / 3}%`, top: `${point.y / 60 * 100}%`}" :aria-label="`Select turn ${history[i].turn}: best advice ${history[i].best_advice} ${surprisal ? 'bits' : 'chars'}`" :aria-pressed="i === selected"
+          @mouseenter="hoveredPoint = i" @mouseleave="hoveredPoint = null" @focus="hoveredPoint = i" @blur="hoveredPoint = null" @click="selected = i">
+          <span class="trajectory-marker"></span>
+        </button>
+      </div>
     </section>
     <div class="advice-main">
       <div class="advice-details">
@@ -116,8 +113,11 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
 .trajectory-toggle { border:0; padding:4px 0; background:none; color:inherit; font:inherit; cursor:pointer; }
 .trajectory-header [role="tooltip"] { font-size:12px; color:var(--viewer-muted); }
 .advice-modal .trajectory { display:block; width:100%; height:140px; }
-.trajectory-point { cursor:pointer; }
-.trajectory-point:focus-visible { outline:1px solid var(--viewer-link); }
+.trajectory-plot { position:relative; height:140px; }
+.trajectory-point { position:absolute; transform:translate(-50%, -50%); display:grid; place-items:center; width:6px; height:6px; padding:0; border:0; border-radius:50%; background:none; cursor:pointer; outline:none; }
+.trajectory-marker { width:6px; height:6px; border-radius:50%; background:var(--viewer-link); }
+.trajectory-point[aria-pressed="true"], .trajectory-point[aria-pressed="true"] .trajectory-marker { width:10px; height:10px; background:var(--viewer-text); }
+.trajectory-point:focus-visible { outline:2px solid var(--viewer-link); outline-offset:2px; }
 .advice-modal .advice-main { display:flex; flex:1; min-height:0; }
 .advice-modal .advice-details, .advice-empty-column { flex:1; min-width:0; }
 .advice-modal .advice-details { overflow:auto; border-right:1px solid var(--viewer-border); }
