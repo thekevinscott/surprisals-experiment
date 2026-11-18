@@ -4,7 +4,7 @@ import {useVirtualizer} from '@tanstack/vue-virtual'
 import {transcriptRowText} from '../utils/transcript-row.js'
 import TranscriptMessage from './TranscriptMessage.vue'
 import {queryError} from '../utils/query-error.js'
-const props = defineProps({transcriptId: String, position: Number})
+const props = defineProps({transcriptId: String, position: Number, positionPart: String})
 const viewport = ref(null), total = ref(0), ready = ref(false)
 const rowRoles = ref([]), reasoningRows = ref([])
 const uView = computed(() => props.transcriptId?.endsWith('/u/transcript.jsonl'))
@@ -50,7 +50,7 @@ async function requestRow(id, index, signal) {
     } finally { clearTimeout(timer) }
   }
 }
-let activeController
+let activeController, initialPositioned = false
 function requestScope(onCleanup) {
   const controller = new AbortController()
   let active = true
@@ -58,6 +58,7 @@ function requestScope(onCleanup) {
   return {controller, active: () => active}
 }
 watch(() => props.transcriptId, async (id, _previous, onCleanup) => {
+  initialPositioned = false
   ready.value = false; total.value = 0; rowRoles.value = []; reasoningRows.value = []; rows.clear(); error.value = ''; loading.value = true
   const index = props.position ?? 0
   const scope = requestScope(onCleanup)
@@ -80,7 +81,7 @@ watch(() => props.transcriptId, async (id, _previous, onCleanup) => {
 watch(range, async (value, _previous, onCleanup) => {
   if (!value) return
   const [index, offset] = value.split(':').map(Number)
-  if (Array.from({length: offset}, (_, i) => index + i).every(i => rows.has(i))) { loading.value = false; return }
+  if (Array.from({length: offset}, (_, i) => index + i).every(i => rows.has(i))) { loading.value = false; await alignInitialPosition(); return }
   const scope = requestScope(onCleanup)
   error.value = ''; loading.value = true
   try {
@@ -90,12 +91,19 @@ watch(range, async (value, _previous, onCleanup) => {
       if (!scope.active()) return
       if (result.row) rows.set(position, result.row)
     }
+    await alignInitialPosition()
   } catch (cause) {
     if (scope.active()) error.value = queryError(cause, scope.controller.signal)
   } finally {
     if (scope.active()) loading.value = false
   }
 })
+// Align after the visible rows load so tall reasoning cannot clamp the initial scroll.
+async function alignInitialPosition() {
+  if (!props.positionPart || initialPositioned) return
+  initialPositioned = true
+  await jump(props.position ?? 0, props.positionPart)
+}
 function rowText(index) {
   const row = rows.get(index)
   if (!row) return null
@@ -130,6 +138,8 @@ async function jump(index, part) {
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   if (part) {
     const row = viewport.value?.querySelector(`[data-transcript-row="${index}"]`)
+    viewport.value?.querySelectorAll('[data-transcript-row]').forEach(element => virtualizer.value.measureElement(element))
+    await nextTick()
     const block = row?.querySelector(`[data-part="${part}"]`)
     if (block) virtualizer.value.scrollToOffset(viewport.value.scrollTop + block.getBoundingClientRect().top - viewport.value.getBoundingClientRect().top)
   }

@@ -3,6 +3,7 @@ import {computed, ref, watch, onUnmounted} from 'vue'
 import AdviceSolutions from './AdviceSolutions.vue'
 import Button from 'primevue/button'
 import RunTranscriptButton from './RunTranscriptButton.vue'
+import VirtualTranscript from './VirtualTranscript.vue'
 import TokenText from './TokenText.vue'
 import Dialog from 'primevue/dialog'
 import AdviceScrubber from './AdviceScrubber.vue'
@@ -40,6 +41,7 @@ async function openPopout() {
 const current = computed(() => history.value === null
   ? {best_advice:props.score, content:props.content, tokens:props.tokens, transcripts:props.transcripts, turn_id:props.turnId, samples:props.samples, turn:props.turn + 1}
   : history.value[selected.value])
+const currentTranscript = computed(() => current.value?.transcripts?.at(-1))
 const trajectory = computed(() => {
   if (!history.value?.length) return null
   const scores = history.value.map(point => point.best_advice)
@@ -92,7 +94,10 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
         </div>
         <div v-if="!hidePopout" ref="measurement" class="advice-measure" aria-hidden="true"><p v-for="(point, i) in history ?? [{content}]" :key="i" class="advice-content">{{ point.content }}</p></div>
       </div>
-      <div v-if="hidePopout" class="advice-empty-column"></div>
+      <div v-if="hidePopout" class="advice-transcript" aria-label="Selected advice transcript">
+        <VirtualTranscript v-if="currentTranscript?.transcript_id && currentTranscript.position != null" :key="`${currentTranscript.transcript_id}/${currentTranscript.position}`" :transcript-id="currentTranscript.transcript_id" :position="currentTranscript.position" position-part="B" />
+        <p v-else>Transcript position is not available for this turn.</p>
+      </div>
     </div>
     <div class="advice-slider-row">
       <AdviceScrubber v-model="selected" :turns="history?.map(point => point.turn) ?? [turn + 1]" :loaded="history !== null" :label="label" @activate="activate" />
@@ -119,9 +124,12 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
 .trajectory-point[aria-pressed="true"], .trajectory-point[aria-pressed="true"] .trajectory-marker { width:10px; height:10px; background:var(--viewer-text); }
 .trajectory-point:focus-visible { outline:2px solid var(--viewer-link); outline-offset:2px; }
 .advice-modal .advice-main { display:flex; flex:1; min-height:0; }
-.advice-modal .advice-details, .advice-empty-column { flex:1; min-width:0; }
+.advice-modal .advice-details, .advice-transcript { flex:1; min-width:0; }
 .advice-modal .advice-details { overflow:auto; border-right:1px solid var(--viewer-border); }
-.advice-modal .advice-details, .advice-modal .advice-empty-column { box-sizing:border-box; padding:8px; }
+.advice-modal .advice-details, .advice-modal .advice-transcript { box-sizing:border-box; padding:8px; }
+.advice-transcript { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.advice-transcript :deep(.virtual-transcript) { flex:1; min-height:0; height:auto; }
+.advice-transcript :deep(.transcript-loading), .advice-transcript :deep(.transcript-toolbar), .advice-transcript :deep(.block-navigation) { flex-shrink:0; }
 .advice-modal .advice-slider-row { flex-shrink:0; border-top:1px solid var(--viewer-border); padding:8px 0 0; }
 .advice-body { box-sizing:content-box; transition:height 200ms ease; }
 .advice-content { font-family:ui-monospace, monospace; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
