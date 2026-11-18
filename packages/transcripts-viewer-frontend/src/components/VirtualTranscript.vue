@@ -153,7 +153,7 @@ function measure(element) { if (element) virtualizer.value.measureElement(elemen
   </div>
 </template>
 <style scoped>
-:is(.role-legend > span, .block-navigation button, .transcript-record) { --transcript-color:color-mix(in srgb, var(--transcript-border, var(--viewer-border)) 18%, var(--viewer-surface)); }
+:is(.role-legend > span, .block-navigation button, .transcript-record) { --transcript-color:color-mix(in srgb, var(--transcript-border, var(--viewer-border)) 38%, var(--viewer-surface)); }
 .role-legend { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
 .role-legend > span { display:inline-flex; align-items:center; gap:4px; }
 .role-legend i { width:10px; height:10px; background:var(--transcript-color); }
