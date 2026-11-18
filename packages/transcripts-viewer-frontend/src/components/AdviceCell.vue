@@ -92,7 +92,7 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
           <p v-if="error" role="alert">{{ error }}</p>
           <p v-else ref="contentElement" class="advice-content"><TokenText v-if="surprisal" :text="current?.content" :tokens="current?.tokens" /><template v-else>{{ current?.content ?? 'No qualifying advice yet.' }}</template></p>
         </div>
-        <div v-if="!hidePopout" ref="measurement" class="advice-measure" aria-hidden="true"><p v-for="(point, i) in history ?? [{content}]" :key="i" class="advice-content">{{ point.content }}</p></div>
+        <div v-if="!hidePopout" class="advice-measure" aria-hidden="true"><div ref="measurement"><p v-for="(point, i) in history ?? [{content}]" :key="i" class="advice-content">{{ point.content }}</p></div></div>
       </div>
       <div v-if="hidePopout" class="advice-transcript" aria-label="Selected advice transcript">
         <VirtualTranscript v-if="currentTranscript?.transcript_id && currentTranscript.position != null" :key="currentTranscript.transcript_id" :transcript-id="currentTranscript.transcript_id" :position="currentTranscript.position" position-part="B" role-context="advice" />
@@ -133,5 +133,5 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
 .advice-modal .advice-slider-row { flex-shrink:0; border-top:1px solid var(--viewer-border); padding:8px 0 0; }
 .advice-body { box-sizing:content-box; transition:height 200ms ease; }
 .advice-content { font-family:ui-monospace, monospace; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
-.advice-measure { position:absolute; width:100%; visibility:hidden; pointer-events:none; z-index:-1; }
+.advice-measure { position:absolute; width:100%; height:0; overflow:hidden; visibility:hidden; pointer-events:none; z-index:-1; }
 </style>
