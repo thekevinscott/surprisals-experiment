@@ -211,3 +211,31 @@ WITH ranked_turns AS (
 SELECT run_id, turn, best_advice, advice_id
 FROM progress
 WHERE previous_best IS NULL OR best_advice < previous_best;
+
+-- Completed graph samples include exhausted timeout retries; passing still requires all configured samples.
+DROP VIEW IF EXISTS graph_turn_scores;
+CREATE VIEW graph_turn_scores AS
+WITH sample_results AS MATERIALIZED (
+ SELECT turn_id, count(passed) AS completed, sum(passed) AS passing FROM ts GROUP BY turn_id
+), exhausted_samples AS (
+ SELECT t_attempts.turn_id, t_attempts.sample
+ FROM t_attempts JOIN turns ON turns.id = t_attempts.turn_id
+ JOIN forks ON forks.id = turns.fork_id JOIN windows ON windows.id = forks.window_id
+ JOIN settings ON settings.run_id = windows.run_id WHERE t_attempts.timed_out
+ GROUP BY t_attempts.turn_id, t_attempts.sample
+ HAVING count(*) >= coalesce(settings.t_sample_retries, 0) + 1
+), timeout_results AS MATERIALIZED (
+ SELECT turn_id, count(*) AS completed FROM exhausted_samples GROUP BY turn_id
+)
+SELECT turns.id AS turn_id, windows.run_id, windows.position AS window, turns.position,
+ windows.position * (settings.fork_turns + settings.window_solo_turns) + turns.position AS depth,
+ CASE WHEN settings.t_samples > 0
+   AND coalesce(sample_results.completed, 0) + coalesce(timeout_results.completed, 0) = settings.t_samples
+   AND sample_results.passing = settings.t_samples THEN advices.score END AS score,
+ settings.t_samples > 0 AND coalesce(sample_results.completed, 0) + coalesce(timeout_results.completed, 0) = settings.t_samples AS completed
+FROM windows JOIN settings ON settings.run_id = windows.run_id
+JOIN forks ON forks.window_id = windows.id JOIN turns ON turns.fork_id = forks.id
+LEFT JOIN sample_results ON sample_results.turn_id = turns.id
+LEFT JOIN timeout_results ON timeout_results.turn_id = turns.id
+LEFT JOIN turn_advice ON turn_advice.turn_id = turns.id
+LEFT JOIN advices INDEXED BY graph_advice_score ON advices.id = turn_advice.advice_id;

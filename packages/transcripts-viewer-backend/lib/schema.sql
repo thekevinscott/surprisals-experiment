@@ -105,6 +105,7 @@ CREATE TABLE ts (
   id        TEXT PRIMARY KEY,           -- 'runs/<run>/windows/W/forks/F/turns/N/ts/S'
   turn_id   TEXT NOT NULL REFERENCES turns(id),
   position  INTEGER NOT NULL,           -- S
+  passed    INTEGER,                    -- all tests: 1; any failure: 0; no results: NULL
   UNIQUE (turn_id, position)
 );
 

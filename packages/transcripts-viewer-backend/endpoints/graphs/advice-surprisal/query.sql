@@ -4,36 +4,7 @@ WITH run_data AS (
    dense_rank() OVER (ORDER BY params.problem_id) - 1 AS color_index
  FROM runs JOIN params ON params.run_id = runs.id
  WHERE params."cap-strategy" = 'surprisal'
-), scoped_turns AS MATERIALIZED (
- -- Restrict to this arm before classifying samples or reading advice scores.
- SELECT turns.id, windows.run_id, windows.position AS window, turns.position,
-   settings.fork_turns, settings.window_solo_turns, settings.t_samples, settings.t_sample_retries
- FROM run_data JOIN windows ON windows.run_id = run_data.id
- JOIN settings ON settings.run_id = windows.run_id
- JOIN forks ON forks.window_id = windows.id JOIN turns ON turns.fork_id = forks.id
-), sample_tests AS MATERIALIZED (
- SELECT ts.turn_id, (SELECT min(passed) FROM test_results WHERE t_id = ts.id) AS passed
- FROM scoped_turns JOIN ts ON ts.turn_id = scoped_turns.id
-), tested AS MATERIALIZED (
- -- Match report.sql: a tested sample or an exhausted timeout group is a completed evaluation.
- SELECT turn_id, passed FROM sample_tests WHERE passed IS NOT NULL
- UNION ALL
- SELECT t_attempts.turn_id, 0
- FROM scoped_turns JOIN t_attempts ON t_attempts.turn_id = scoped_turns.id
- WHERE t_attempts.timed_out
- GROUP BY t_attempts.turn_id, t_attempts.sample
- HAVING count(*) >= coalesce(scoped_turns.t_sample_retries, 0) + 1
-), turn_results AS MATERIALIZED (
- SELECT turn_id, count(*) AS completed, sum(passed) AS passing FROM tested GROUP BY turn_id
-), turn_data AS MATERIALIZED (
- SELECT scoped_turns.run_id, scoped_turns.window, scoped_turns.position,
-   scoped_turns.window * (scoped_turns.fork_turns + scoped_turns.window_solo_turns) + scoped_turns.position AS depth,
-   CASE WHEN scoped_turns.t_samples > 0 AND turn_results.completed = scoped_turns.t_samples
-     AND turn_results.passing = scoped_turns.t_samples THEN advices.score END AS score,
-   scoped_turns.t_samples > 0 AND turn_results.completed = scoped_turns.t_samples AS completed
- FROM scoped_turns LEFT JOIN turn_results ON turn_results.turn_id = scoped_turns.id
- LEFT JOIN turn_advice ON turn_advice.turn_id = scoped_turns.id LEFT JOIN advices ON advices.id = turn_advice.advice_id
-), depths AS (
+), turn_data AS MATERIALIZED (SELECT scores.* FROM graph_turn_scores AS scores JOIN run_data ON run_data.id=scores.run_id), depths AS (
  SELECT run_id, depth, min(score) AS score,
    row_number() OVER (PARTITION BY run_id ORDER BY depth) AS sequence
  FROM turn_data WHERE completed GROUP BY run_id, depth

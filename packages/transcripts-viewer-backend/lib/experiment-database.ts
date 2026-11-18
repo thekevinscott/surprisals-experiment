@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import {readFile, realpath} from 'node:fs/promises'
 // DirSQL onFile callbacks require synchronous row arrays.
-import {readFileSync, existsSync} from 'node:fs'
+import {readFileSync, existsSync, readdirSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {DatabaseSync, type SQLInputValue} from 'node:sqlite'
 import type {TableDef} from 'dirsql'
@@ -90,7 +90,14 @@ export function experimentTables(root: string): TableDef[] {
     ts: path => {
       if ((read(path).exit_code ?? -1) === -1) return []
       const sample = parent(dirname(path))
-      return [{id: id(sample), turn_id: id(parent(sample)), position: Number(basename(sample))}]
+      const results = readdirSync(join(sample, 'attempts')).flatMap(attempt => {
+        const testsPath = join(sample, 'attempts', attempt, 'tests.json')
+        if (!existsSync(testsPath)) return []
+        const tests = read(testsPath)
+        return tests.cases.length ? [Number(tests.all_passed)] : []
+      })
+      return [{id: id(sample), turn_id: id(parent(sample)), position: Number(basename(sample)),
+        passed: results.length ? Math.min(...results) : null}]
     },
     t_attempts: path => {
       const attempt = dirname(path), sample = parent(attempt), generation = read(path)
