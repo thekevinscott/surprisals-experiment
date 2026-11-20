@@ -10,8 +10,7 @@ watch(() => props.src, async (url, _previous, onCleanup) => {
   graph.value = null; error.value = ''; loading.value = true
   const controller = new AbortController()
   let active = true
-  const timeout = setTimeout(() => controller.abort(new Error(`Query exceeded 500 ms: ${url}`)), 500)
-  onCleanup(() => {active = false; clearTimeout(timeout); controller.abort()})
+  onCleanup(() => {active = false; controller.abort()})
   try {
     const response = await fetch(url, {signal: controller.signal, cache: 'no-store'})
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
@@ -20,7 +19,6 @@ watch(() => props.src, async (url, _previous, onCleanup) => {
   } catch (cause) {
     if (active) error.value = queryError(cause, controller.signal)
   } finally {
-    clearTimeout(timeout)
     if (active) loading.value = false
   }
 }, {immediate: true})

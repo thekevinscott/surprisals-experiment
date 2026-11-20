@@ -56,20 +56,14 @@ async function fetchRow(id, index) {
   let contentStart = 0
   while (true) {
     const url = `/api/transcripts/${encodeURIComponent(id)}?start_inclusive=${index}&end_inclusive=${index}&content_start=${contentStart}`
-    const timeout = new AbortController()
-    const timer = setTimeout(() => timeout.abort(new Error(`Query exceeded 500 ms: ${url}`)), 500)
-    try {
-      const response = await fetch(url, {signal: timeout.signal, cache: 'no-store'})
-      if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
-      const result = await response.json()
-      const row = result.rows[0]
-      if (!row) return {total: result.total, roles: result.roles, has_reasoning: result.has_reasoning, row: null}
-      chunks.push(row.content)
-      if (row.next >= row.content_length) return {total: result.total, roles: result.roles, has_reasoning: result.has_reasoning, row: {content: chunks.join('')}}
-      contentStart = row.next
-    } catch (cause) {
-      throw timeout.signal.aborted ? timeout.signal.reason : cause
-    } finally { clearTimeout(timer) }
+    const response = await fetch(url, {cache: 'no-store'})
+    if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
+    const result = await response.json()
+    const row = result.rows[0]
+    if (!row) return {total: result.total, roles: result.roles, has_reasoning: result.has_reasoning, row: null}
+    chunks.push(row.content)
+    if (row.next >= row.content_length) return {total: result.total, roles: result.roles, has_reasoning: result.has_reasoning, row: {content: chunks.join('')}}
+    contentStart = row.next
   }
 }
 let activeController, initialPositioned = false, smoothSelection = false

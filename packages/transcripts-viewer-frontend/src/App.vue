@@ -47,9 +47,8 @@ watch([tab, () => route.params.id], async ([activeTab, runId], _previous, onClea
   const url = activeTab === 'run' ? `/api/runs/${encodeURIComponent(runId)}/metadata`
     : activeTab === 'advice' ? '/api/advice/index' : '/api/runs/index'
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(new Error(`Query exceeded 500 ms: ${url}`)), 500)
   let active = true
-  onCleanup(() => { active = false; clearTimeout(timeout); controller.abort() })
+  onCleanup(() => { active = false; controller.abort() })
   try {
     const response = await fetch(url, {signal: controller.signal})
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
@@ -61,7 +60,6 @@ watch([tab, () => route.params.id], async ([activeTab, runId], _previous, onClea
   } catch (cause) {
     if (active) error.value = queryError(cause, controller.signal)
   } finally {
-    clearTimeout(timeout)
     if (active) {
       loading.value = false
       pageReady.value = true
@@ -76,9 +74,8 @@ watch(() => route.meta.run ? route.params.id : null, async (id, _previous, onCle
   graphLoading.value = true
   const controller = new AbortController()
   const url = `/api/runs/${encodeURIComponent(id)}/advice-trend`
-  const timeout = setTimeout(() => controller.abort(new Error(`Query exceeded 500 ms: ${url}`)), 500)
   let active = true
-  onCleanup(() => {active = false; clearTimeout(timeout); controller.abort()})
+  onCleanup(() => {active = false; controller.abort()})
   try {
     const response = await fetch(url, {signal: controller.signal})
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
@@ -87,7 +84,6 @@ watch(() => route.meta.run ? route.params.id : null, async (id, _previous, onCle
   } catch (cause) {
     if (active) graphError.value = queryError(cause, controller.signal)
   } finally {
-    clearTimeout(timeout)
     if (active) graphLoading.value = false
   }
 }, {immediate: true})

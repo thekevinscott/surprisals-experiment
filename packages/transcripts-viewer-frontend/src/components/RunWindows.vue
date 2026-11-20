@@ -17,9 +17,8 @@ watch(() => props.runId, async (id, _previous, onCleanup) => {
   loading.value = true
   const controller = new AbortController()
   const url = `/api/runs/${encodeURIComponent(id)}/windows`
-  const timeout = setTimeout(() => controller.abort(new Error(`Query exceeded 500 ms: ${url}`)), 500)
   let active = true
-  onCleanup(() => {active = false; clearTimeout(timeout); controller.abort()})
+  onCleanup(() => {active = false; controller.abort()})
   try {
     const response = await fetch(url, {signal: controller.signal})
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
@@ -28,7 +27,6 @@ watch(() => props.runId, async (id, _previous, onCleanup) => {
   } catch (cause) {
     if (active) error.value = queryError(cause, controller.signal)
   } finally {
-    clearTimeout(timeout)
     if (active) loading.value = false
   }
 }, {immediate: true})

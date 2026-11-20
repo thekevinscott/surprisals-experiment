@@ -18,19 +18,16 @@ watch([() => props.problem, selected], async ([problem, file], _previous, onClea
   error.value = ''
   loading.value = true
   const controller = new AbortController()
-  let timeout
   let active = true
-  onCleanup(() => {active = false; clearTimeout(timeout); controller.abort()})
+  onCleanup(() => {active = false; controller.abort()})
   try {
     const chunks = []
     let start = 0
     while (active) {
       const url = `/api/problems/${encodeURIComponent(problem)}?file=${encodeURIComponent(file)}&start=${start}`
-      timeout = setTimeout(() => controller.abort(new Error(`Query exceeded 500 ms: ${url}`)), 500)
       const response = await fetch(url, {signal: controller.signal})
       if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
       const result = await response.json()
-      clearTimeout(timeout)
       if (result.content == null) break
       chunks.push(result.content)
       if (result.next >= result.total) {
@@ -42,7 +39,6 @@ watch([() => props.problem, selected], async ([problem, file], _previous, onClea
   } catch (cause) {
     if (active) error.value = queryError(cause, controller.signal)
   } finally {
-    clearTimeout(timeout)
     if (active) loading.value = false
   }
 }, {immediate: true})
