@@ -1,22 +1,29 @@
 <script setup>
-import {computed, onMounted, onUnmounted, ref} from 'vue'
+import {computed, onUnmounted, ref, watch} from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import {pageReady} from '../composables/pageScroll.js'
 import {queryJson} from '../utils/query-json.js'
 import {queryError} from '../utils/query-error.js'
-const data=ref(null), error=ref(''), controller=new AbortController()
-onMounted(async()=>{
-  try {data.value=await queryJson('/api/studies/text-features',controller.signal)}
-  catch(e){error.value=queryError(e,controller.signal)}
-  finally {pageReady.value=true}
-})
-onUnmounted(()=>controller.abort())
+const data=ref(null), error=ref(''), mode=ref('all'), loading=ref(true)
+let controller
+watch(mode, async value=>{
+  controller?.abort()
+  const request=controller=new AbortController()
+  error.value=''
+  loading.value=true
+  try {
+    const result=await queryJson(`/api/studies/text-features?mode=${value}`,request.signal)
+    if(!request.signal.aborted)data.value=result
+  } catch(e){if(!request.signal.aborted)error.value=queryError(e,request.signal)}
+  finally {if(!request.signal.aborted){loading.value=false;pageReady.value=true}}
+},{immediate:true})
+onUnmounted(()=>controller?.abort())
 const labels={non_ascii:'Non-ASCII share',letters:'ASCII letters or spaces',dictionary:'Dictionary-word share',python:'Parses as Python'}
 const arms=['characters','surprisal'], colors=['light-dark(#2563a6, #60a5fa)','light-dark(#d57920, #fb923c)']
 const format=n=>n==null?'—':`${(n*100).toFixed(2)}%`
 const difference=n=>n==null?'—':`${(n*100).toFixed(2)} pp`
-const rows=computed(()=>[...new Set(data.value.problems.map(p=>p.problem))].map(problem=>({problem,...Object.fromEntries(data.value.problems.filter(p=>p.problem===problem).map(p=>[p.feature,p.difference]))})))
+const rows=computed(()=>[...new Set(data.value.problems.map(p=>p.problem))].map(problem=>({problem,...data.value.problems.find(p=>p.problem===problem),...Object.fromEntries(data.value.problems.filter(p=>p.problem===problem).map(p=>[p.feature,p.difference]))})))
 const domain=computed(()=>{const bins=data.value.pooled.map(p=>p.bin);return [Math.min(...bins),Math.max(...bins)+1]})
 const x=bin=>70+(bin-domain.value[0])/(domain.value[1]-domain.value[0])*820
 const y=value=>270-value*240
@@ -27,6 +34,10 @@ const path=(feature,arm)=>points(feature,arm).map((p,i,rows)=>p.mean==null?'':`$
 <template>
   <section aria-label="Text features by length">
     <h2>Text features by length</h2>
+    <div class="mode-switch">
+      <button :aria-pressed="mode==='all'" @click="mode='all'">All shared bands</button>
+      <button :aria-pressed="mode==='short'" @click="mode='short'">Short bands only (under 32 characters)</button>
+    </div>
     <p>At equal length, does advice differ in kind between arms? Every turn contributes its advice text, including repeated uses, across all paired problems. Length is measured in Unicode code points and grouped in half-octave bands. For each problem, arm means use equal weight over shared bands containing turns from both arms. Positive differences mean higher feature values for surprisal; they do not imply better advice.</p>
     <p v-if="error" role="alert">{{ error }}</p><p v-else-if="!data">Loading…</p>
     <template v-else>
@@ -35,7 +46,8 @@ const path=(feature,arm)=>points(feature,arm).map((p,i,rows)=>p.mean==null?'':`$
       <div class="legend"><span v-for="(arm,i) in arms" :key="arm" :style="{color:colors[i]}">● {{ arm }}</span></div>
       <article v-for="summary in data.summary" :key="summary.feature">
         <h3>{{ labels[summary.feature] }}</h3>
-        <p>{{ summary.problems }} problems with usable shared bands · Mean difference {{ difference(summary.mean_difference) }} · Median {{ difference(summary.median_difference) }} · Higher surprisal / characters / tied: {{ summary.higher_surprisal }} / {{ summary.higher_characters }} / {{ summary.ties }} · Exact two-sided sign-test p = {{ summary.sign_test_p.toPrecision(4) }}</p>
+        <p v-if="loading">Loading comparison…</p>
+        <p v-else>{{ summary.shared_problems }} problems with shared bands · {{ summary.problems }} estimable comparisons · {{ summary.characters_turns }} characters turns / {{ summary.surprisal_turns }} surprisal turns · Mean difference {{ difference(summary.mean_difference) }} · Median {{ difference(summary.median_difference) }} · Higher surprisal / characters / tied: {{ summary.higher_surprisal }} / {{ summary.higher_characters }} / {{ summary.ties }} · Exact two-sided sign-test p = {{ summary.sign_test_p.toPrecision(4) }}</p>
         <svg v-if="data.pooled.length" viewBox="0 0 930 325" role="img" :aria-label="`${labels[summary.feature]} by advice length, logarithmic scale`">
           <g v-for="rate in [0,.2,.4,.6,.8,1]" :key="rate"><line x1="70" x2="890" :y1="y(rate)" :y2="y(rate)"/><text x="62" :y="y(rate)+4" text-anchor="end">{{ rate }}</text></g>
           <text v-for="tick in ticks" :key="tick" :x="x(tick)" y="290" text-anchor="middle">{{ Math.pow(2,tick/2).toLocaleString(undefined,{maximumFractionDigits:0}) }}</text>
@@ -48,7 +60,7 @@ const path=(feature,arm)=>points(feature,arm).map((p,i,rows)=>p.mean==null?'':`$
       </article>
       <p>Curves pool turns within each band; summaries compare problems with equal weight per shared band. Ties are excluded from the sign test.</p>
       <h3>Per-problem differences (surprisal − characters)</h3>
-      <DataTable :value="rows"><Column field="problem" header="Problem" sortable/><Column v-for="feature in data.features" :key="feature" :field="feature" :header="labels[feature]" sortable><template #body="{data:row}">{{ difference(row[feature]) }}</template></Column></DataTable>
+      <DataTable :value="rows" :loading="loading"><Column field="problem" header="Problem" sortable/><template v-if="mode==='short'"><Column field="shared_bins" header="Shared short bands" sortable/><Column field="characters_turns" header="Characters turns" sortable/><Column field="surprisal_turns" header="Surprisal turns" sortable/></template><Column v-for="feature in data.features" :key="feature" :field="feature" :header="labels[feature]" sortable><template #body="{data:row}">{{ difference(row[feature]) }}</template></Column></DataTable>
       <h3>Chains Kevin has read</h3>
       <p>Best-so-far improvements use the Advice tab’s chain rule and one-based turn numbers. A dash denotes an undefined share.</p>
       <article v-for="chain in data.chains" :key="`${chain.run_id}:${chain.turn}`" class="chain">
@@ -60,5 +72,6 @@ const path=(feature,arm)=>points(feature,arm).map((p,i,rows)=>p.mean==null?'':`$
   </section>
 </template>
 <style scoped>
+.mode-switch{display:flex;gap:8px;margin-bottom:12px}.mode-switch button{padding:8px 12px;cursor:pointer}.mode-switch button[aria-pressed=true]{font-weight:bold;outline:2px solid var(--viewer-link)}
 p{color:var(--viewer-muted)}svg{display:block;width:100%}svg text{fill:var(--viewer-muted);font:12px sans-serif}svg line{stroke:var(--viewer-border)}svg path{stroke-width:2}.legend{display:flex;gap:20px}.chain{border-top:1px solid var(--viewer-border);margin-top:20px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 </style>

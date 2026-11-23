@@ -20,11 +20,13 @@ WITH RECURSIVE features AS MATERIALIZED (
   SELECT problem,arm,bin,feature,count(*) AS turns,count(value) AS measured_turns,avg(value) AS mean
   FROM values_by_turn WHERE bin IS NOT NULL GROUP BY problem,arm,bin,feature
 ), shared AS (
-  SELECT c.problem,c.bin,c.feature,c.mean AS characters_mean,s.mean AS surprisal_mean
+  SELECT c.problem,c.bin,c.feature,c.mean AS characters_mean,s.mean AS surprisal_mean,
+    c.turns AS characters_turns,s.turns AS surprisal_turns
   FROM bins c JOIN bins s USING(problem,bin,feature)
-  WHERE c.arm='characters' AND s.arm='surprisal'
+  WHERE c.arm='characters' AND s.arm='surprisal' AND (:short_only = 0 OR c.bin < 10)
 ), problems AS MATERIALIZED (
   SELECT paired.problem,names.feature,count(shared.bin) AS shared_bins,
+    sum(characters_turns) AS characters_turns,sum(surprisal_turns) AS surprisal_turns,
     CASE WHEN count(characters_mean)=count(shared.bin) THEN avg(characters_mean) END AS characters_mean,
     CASE WHEN count(surprisal_mean)=count(shared.bin) THEN avg(surprisal_mean) END AS surprisal_mean,
     CASE WHEN count(characters_mean)=count(shared.bin) AND count(surprisal_mean)=count(shared.bin)
@@ -34,7 +36,9 @@ WITH RECURSIVE features AS MATERIALIZED (
   SELECT feature,difference,row_number() OVER (PARTITION BY feature ORDER BY difference) AS rank,
     count(*) OVER (PARTITION BY feature) AS n FROM problems WHERE difference IS NOT NULL
 ), totals AS MATERIALIZED (
-  SELECT feature,count(difference) AS problems,avg(difference) AS mean_difference,
+  SELECT feature,count(difference) AS problems,
+    count(*) FILTER (WHERE shared_bins > 0) AS shared_problems,
+    coalesce(sum(characters_turns),0) AS characters_turns,coalesce(sum(surprisal_turns),0) AS surprisal_turns,avg(difference) AS mean_difference,
     (SELECT avg(difference) FROM ordered o WHERE o.feature=p.feature AND rank IN ((n+1)/2,(n+2)/2)) AS median_difference,
     count(*) FILTER(WHERE difference>0) AS higher_surprisal,
     count(*) FILTER(WHERE difference<0) AS higher_characters,count(*) FILTER(WHERE difference=0) AS ties
@@ -59,8 +63,8 @@ SELECT json_object(
   'missing_feature_turns',(SELECT count(*) FROM units WHERE features IS NULL),
   'empty_advice_turns',(SELECT count(*) FROM units WHERE bin IS NULL),
   'pooled',(SELECT json_group_array(json_object('arm',arm,'bin',bin,'feature',feature,'turns',turns,'measured_turns',measured_turns,'mean',mean)) FROM pooled),
-  'problems',(SELECT json_group_array(json_object('problem',problem,'feature',feature,'shared_bins',shared_bins,'characters_mean',characters_mean,'surprisal_mean',surprisal_mean,'difference',difference)) FROM problems),
-  'summary',(SELECT json_group_array(json_object('feature',feature,'problems',problems,'mean_difference',mean_difference,'median_difference',median_difference,
+  'problems',(SELECT json_group_array(json_object('problem',problem,'feature',feature,'shared_bins',shared_bins,'characters_turns',characters_turns,'surprisal_turns',surprisal_turns,'characters_mean',characters_mean,'surprisal_mean',surprisal_mean,'difference',difference)) FROM problems),
+  'summary',(SELECT json_group_array(json_object('feature',feature,'problems',problems,'shared_problems',shared_problems,'characters_turns',characters_turns,'surprisal_turns',surprisal_turns,'mean_difference',mean_difference,'median_difference',median_difference,
     'higher_surprisal',higher_surprisal,'higher_characters',higher_characters,'ties',ties,
     'sign_test_p',(SELECT min(1.0,2*sum(probability)) FROM binomial b WHERE b.feature=t.feature))) FROM totals t),
   'chains',(SELECT json_group_array(json_object('problem',problem,'arm',arm,'run_id',run_id,'turn',turn,'length',length,'content',content,'features',json(features))) FROM chains)

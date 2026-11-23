@@ -23,7 +23,7 @@ test('turn-weighted curves, equally weighted shared bands, Unicode, undefined fe
   turn('0010','characters','ab',0);turn('0010','surprisal','abcdefgh',1)
   turn('empty','characters','',null);turn('empty','surprisal','',null)
   db.prepare('INSERT INTO advice_improvements VALUES (?,?,?)').run(chain,7,chain)
-  const r=JSON.parse(db.prepare(sql).get({features:JSON.stringify(features)}).result)
+  const r=JSON.parse(db.prepare(sql).get({features:JSON.stringify(features),short_only:0}).result)
   const p=r.problems.find(p=>p.problem==='0002'&&p.feature==='non_ascii')
   assert.equal(p.shared_bins,2);assert.equal(p.characters_mean,.125);assert.equal(p.surprisal_mean,.5);assert.equal(p.difference,.375)
   assert.ok(Math.abs(r.pooled.find(p=>p.arm==='characters'&&p.bin===2&&p.feature==='non_ascii').mean-1/6)<1e-14)
@@ -45,7 +45,31 @@ test('exact two-sided sign test excludes ties',()=>{
   db.prepare('INSERT INTO advices VALUES (?,?)').run(id,'ab')
   features.push({id,python:i===5||arm==='surprisal'?1:0})
  }
- try {const r=JSON.parse(db.prepare(sql).get({features:JSON.stringify(features)}).result)
+ try {const r=JSON.parse(db.prepare(sql).get({features:JSON.stringify(features),short_only:0}).result)
  assert.equal(r.summary[0].sign_test_p,.0625);assert.equal(r.summary[0].ties,1);assert.equal(r.summary[0].median_difference,1)
  }finally{db.close()}
+})
+test('short mode excludes length 32, keeps length 31, reports coverage and leaves curves/chains unchanged',()=>{
+ const db=new DatabaseSync(':memory:')
+ db.exec(`CREATE TABLE params(run_id,problem_id,"cap-strategy"); CREATE TABLE windows(id,run_id); CREATE TABLE forks(id,window_id); CREATE TABLE turns(id,fork_id); CREATE TABLE turn_advice(turn_id,advice_id); CREATE TABLE advices(id,content); CREATE TABLE advice_improvements(run_id,turn,advice_id);`)
+ const features=[]
+ for(const [problem,length] of [['short',31],['short',32],['long',32]])for(const arm of ['characters','surprisal']){
+  const id=`${problem}-${length}-${arm}`
+  db.prepare('INSERT INTO params VALUES (?,?,?)').run(id,problem,arm)
+  for(const table of ['windows','forks','turns','turn_advice'])db.prepare(`INSERT INTO ${table} VALUES (?,?)`).run(id,id)
+  db.prepare('INSERT INTO advices VALUES (?,?)').run(id,'😀'.repeat(length))
+  features.push({id,python:arm==='surprisal'?(length===31?1:0):(length===31?0:1)})
+ }
+ try {
+  const query=short_only=>JSON.parse(db.prepare(sql).get({features:JSON.stringify(features),short_only}).result)
+  const all=query(0),short=query(1),p=short.problems.find(p=>p.problem==='short')
+  assert.equal(all.problems.find(p=>p.problem==='short').difference,0)
+  assert.equal(p.difference,1);assert.equal(p.shared_bins,1)
+  assert.equal(p.characters_turns,1);assert.equal(p.surprisal_turns,1)
+  assert.equal(short.problems.find(p=>p.problem==='long').difference,null)
+  assert.equal(short.problems.find(p=>p.problem==='long').characters_turns,null)
+  assert.equal(short.summary[0].shared_problems,1);assert.equal(short.summary[0].characters_turns,1)
+  assert.equal(all.summary[0].shared_problems,2);assert.equal(all.summary[0].characters_turns,3)
+  assert.deepEqual(short.pooled,all.pooled);assert.deepEqual(short.chains,all.chains)
+ } finally {db.close()}
 })
