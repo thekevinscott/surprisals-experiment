@@ -8,5 +8,7 @@ onMounted(() => {pageReady.value = true})
     <h2>Studies</h2>
     <a href="#/studies/guess-the-arm">Guess the arm</a>
     <p>Read an advice text and guess which cap produced it.</p>
+    <a href="#/studies/reliability-at-length">Reliability at matched length</a>
+    <p>Compare T’s test pass rates for advice from both arms at similar lengths.</p>
   </section>
 </template>

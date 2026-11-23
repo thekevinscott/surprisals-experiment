@@ -1,7 +1,7 @@
 // Install once per Fastify instance. Its persisted database is fixed until restart.
 export function cacheRequests(app) {
   const responses = new Map()
-  const eligible = request => request.method === 'GET' && !request.url.startsWith('/api/studies/') && !request.headers.accept?.includes('text/event-stream')
+  const eligible = request => request.method === 'GET' && !request.url.startsWith('/api/studies/guess-the-arm/') && !request.headers.accept?.includes('text/event-stream')
   app.addHook('onRequest', async (request, reply) => {
     if (!eligible(request)) return
     const cached = responses.get(request.url)

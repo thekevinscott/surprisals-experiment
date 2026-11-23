@@ -10,6 +10,7 @@ export const router=createRouter({
     {path:'/graphs',name:'graphs',component},
     {path:'/advice',name:'advice',component},
     {path:'/studies',name:'studies',component,meta:{study:true}},
+    {path:'/studies/reliability-at-length',name:'reliability-at-length',component,meta:{study:true}},
     {path:'/studies/guess-the-arm',name:'guess-the-arm',component,meta:{study:true}},
     ...['','/window/:window','/window/:window/fork/:fork','/window/:window/fork/:fork/turn/:turn'].map((suffix,index)=>({path:`/run/:id${suffix}`,name:['run','window','fork','turn'][index],component,meta:{run:true}})),
     {path:'/files/:name(.*)',name:'file',component},
