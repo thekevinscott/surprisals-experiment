@@ -12,5 +12,7 @@ onMounted(() => {pageReady.value = true})
     <p>Compare T’s test pass rates for advice from both arms at similar lengths.</p>
     <a href="#/studies/bits-against-characters">Bits against characters</a>
     <p>How closely does the recorded bit score track advice length in surprisal runs?</p>
+    <a href="#/studies/text-features">Text features by length</a>
+    <p>Compare the kinds of advice text produced by both arms at similar lengths.</p>
   </section>
 </template>

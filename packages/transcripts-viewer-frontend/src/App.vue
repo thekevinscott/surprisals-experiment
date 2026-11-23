@@ -1,4 +1,5 @@
 <script setup>
+import TextFeatures from './studies/TextFeatures.vue'
 import BitsAgainstCharacters from './studies/BitsAgainstCharacters.vue'
 import ReliabilityAtLength from './studies/ReliabilityAtLength.vue'
 import Studies from './studies/Studies.vue'
@@ -140,6 +141,7 @@ watch(() => route.meta.run ? route.params.id : null, async (id, _previous, onCle
     </Tabs>
     <section v-if="tab === 'graphs'" aria-label="Graphs"><SlideGraphs /></section>
     <GuessTheArm v-else-if="route.name === 'guess-the-arm'" />
+    <TextFeatures v-else-if="route.name === 'text-features'" />
     <BitsAgainstCharacters v-else-if="route.name === 'bits-against-characters'" />
     <ReliabilityAtLength v-else-if="route.name === 'reliability-at-length'" />
     <Studies v-else-if="tab === 'studies'" />

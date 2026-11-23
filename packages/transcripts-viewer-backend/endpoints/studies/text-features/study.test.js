@@ -1,0 +1,51 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+import {readFile} from 'node:fs/promises'
+const sql=await readFile(new URL('./query.sql',import.meta.url),'utf8')
+test('turn-weighted curves, equally weighted shared bands, Unicode, undefined features and chain source',()=>{
+ const db=new DatabaseSync(':memory:')
+ db.exec(`CREATE TABLE params(run_id,problem_id,"cap-strategy"); CREATE TABLE windows(id,run_id); CREATE TABLE forks(id,window_id); CREATE TABLE turns(id,fork_id); CREATE TABLE turn_advice(turn_id,advice_id); CREATE TABLE advices(id,content); CREATE TABLE advice_improvements(run_id,turn,advice_id);`)
+ const features=[];let id=0
+ function turn(problem,arm,text,value,dictionary=null){
+  const n=String(++id)
+  db.prepare('INSERT INTO params VALUES (?,?,?)').run(n,problem,arm)
+  db.prepare('INSERT INTO windows VALUES (?,?)').run(n,n);db.prepare('INSERT INTO forks VALUES (?,?)').run(n,n)
+  db.prepare('INSERT INTO turns VALUES (?,?)').run(n,n);db.prepare('INSERT INTO turn_advice VALUES (?,?)').run(n,n)
+  db.prepare('INSERT INTO advices VALUES (?,?)').run(n,text);features.push({id:n,non_ascii:value,dictionary})
+  return n
+ }
+ try {
+  const chain=turn('0002','characters','😀a',.5,1)
+  turn('0002','characters','ab',0,0);turn('0002','surprisal','ab',1,1)
+  turn('0002','characters','abcd',0);turn('0002','surprisal','abcd',0)
+  turn('0002','surprisal','abcdefgh',1,1)
+  turn('0010','characters','ab',0);turn('0010','surprisal','abcdefgh',1)
+  turn('empty','characters','',null);turn('empty','surprisal','',null)
+  db.prepare('INSERT INTO advice_improvements VALUES (?,?,?)').run(chain,7,chain)
+  const r=JSON.parse(db.prepare(sql).get({features:JSON.stringify(features)}).result)
+  const p=r.problems.find(p=>p.problem==='0002'&&p.feature==='non_ascii')
+  assert.equal(p.shared_bins,2);assert.equal(p.characters_mean,.125);assert.equal(p.surprisal_mean,.5);assert.equal(p.difference,.375)
+  assert.ok(Math.abs(r.pooled.find(p=>p.arm==='characters'&&p.bin===2&&p.feature==='non_ascii').mean-1/6)<1e-14)
+  assert.equal(r.problems.find(p=>p.problem==='0010').difference,null)
+  assert.equal(r.problems.find(p=>p.problem==='0002'&&p.feature==='dictionary').shared_bins,2)
+  assert.equal(r.summary.find(s=>s.feature==='dictionary').mean_difference,null)
+  assert.equal(r.empty_advice_turns,2);assert.equal(r.missing_feature_turns,0)
+  assert.equal(r.chains[0].turn,7);assert.equal(r.chains[0].length,2);assert.equal(r.chains[0].content,'😀a')
+ } finally {db.close()}
+})
+test('exact two-sided sign test excludes ties',()=>{
+ const db=new DatabaseSync(':memory:')
+ db.exec(`CREATE TABLE params(run_id,problem_id,"cap-strategy"); CREATE TABLE windows(id,run_id); CREATE TABLE forks(id,window_id); CREATE TABLE turns(id,fork_id); CREATE TABLE turn_advice(turn_id,advice_id); CREATE TABLE advices(id,content); CREATE TABLE advice_improvements(run_id,turn,advice_id);`)
+ const features=[]
+ for(let i=0;i<6;i++)for(const arm of ['characters','surprisal']){
+  const id=`${i}-${arm}`
+  db.prepare('INSERT INTO params VALUES (?,?,?)').run(id,String(i),arm)
+  for(const table of ['windows','forks','turns','turn_advice'])db.prepare(`INSERT INTO ${table} VALUES (?,?)`).run(id,id)
+  db.prepare('INSERT INTO advices VALUES (?,?)').run(id,'ab')
+  features.push({id,python:i===5||arm==='surprisal'?1:0})
+ }
+ try {const r=JSON.parse(db.prepare(sql).get({features:JSON.stringify(features)}).result)
+ assert.equal(r.summary[0].sign_test_p,.0625);assert.equal(r.summary[0].ties,1);assert.equal(r.summary[0].median_difference,1)
+ }finally{db.close()}
+})
