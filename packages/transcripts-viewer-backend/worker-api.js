@@ -31,17 +31,18 @@ export function createWorkerApi(directory){
     worker.on('exit',()=>fail(Error('Query worker stopped')))
     return worker
   }
-  async function query(url){
+  async function query(url,method='GET',payload){
+    const key=method==='GET'?url:Symbol()
     const worker=workerFor()
     if(worker.failure)throw worker.failure
-    let work=inflight.get(url)
+    let work=inflight.get(key)
     if(!work){
       const id=++sequence
       work=new Promise((resolve,reject)=>{
         pending.set(id,{resolve,reject,worker})
-        worker.postMessage({id,url})
-      }).finally(()=>inflight.delete(url))
-      inflight.set(url,work)
+        worker.postMessage({id,url,method,payload})
+      }).finally(()=>inflight.delete(key))
+      inflight.set(key,work)
     }
     return work
   }
@@ -70,6 +71,11 @@ export function createWorkerApi(directory){
   app.after(() => {
     app.get('/api/events',async(request,reply)=>stream(reply,JSON.parse(request.query.resources??'[]')))
     app.post('/api/events',async(request,reply)=>stream(reply,request.body?.resources))
+    app.post('/api/studies/guess-the-arm/responses',async(request,reply)=>{
+      const response=await query(request.url,'POST',request.body)
+      if(response.type)reply.type(response.type)
+      return reply.code(response.status).send(Buffer.from(response.body))
+    })
     app.get('/api/*',async(request,reply)=>{
       if(request.headers.accept?.includes('text/event-stream'))return events.stream(request,reply,()=>value(request.url))
       const response=await query(request.url)

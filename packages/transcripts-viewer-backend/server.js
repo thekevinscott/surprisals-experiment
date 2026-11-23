@@ -1,3 +1,4 @@
+import {registerStudy} from './endpoints/studies/guess-the-arm/index.js'
 import {graph as window_bests} from './endpoints/graphs/window-bests/index.js'
 import {graph as difficulty} from './endpoints/graphs/difficulty/index.js'
 import {graph as improvements} from './endpoints/graphs/improvements/index.js'
@@ -89,5 +90,6 @@ export function createApi(directory) {
     const problem=await getProblem(db,request.params.id,request.query.file,request.query.start)
     return problem ?? reply.code(404).send({error:'Problem not found'})
   })
+  registerStudy(app, () => db, directory)
   return app
 }

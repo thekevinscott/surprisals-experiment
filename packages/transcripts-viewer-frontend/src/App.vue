@@ -1,4 +1,6 @@
 <script setup>
+import Studies from './studies/Studies.vue'
+import GuessTheArm from './studies/GuessTheArm.vue'
 import SlideGraphs from './components/SlideGraphs.vue'
 import {queryError} from './utils/query-error.js'
 import {computed, ref, watch} from 'vue'
@@ -22,7 +24,7 @@ const route = useRoute(), router = useRouter()
 const preserveModifiedTabClick = event => {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) event.stopPropagation()
 }
-const tab = computed(() => route.meta.run ? 'run' : ['graphs', 'advice'].includes(route.name) ? route.name : 'dashboard')
+const tab = computed(() => route.meta.run ? 'run' : route.meta.study ? 'studies' : ['graphs', 'advice'].includes(route.name) ? route.name : 'dashboard')
 const dashboardSort = useJsonQuery('table:dashboard:sort', {field: null, order: 1})
 const adviceSort = useJsonQuery('table:advice:sort', {field: null, order: 1})
 const adviceHeights = ref({})
@@ -38,7 +40,7 @@ watch([tab, () => route.params.id], async ([activeTab, runId], _previous, onClea
   runMetadata.value = null
   rows.value = []
   error.value = ''
-  if (activeTab === 'graphs') {
+  if (activeTab === 'graphs' || activeTab === 'studies') {
     loading.value = false
     pageReady.value = true
     return
@@ -131,9 +133,12 @@ watch(() => route.meta.run ? route.params.id : null, async (id, _previous, onCle
         <Tab value="dashboard" as="a" :href="router.resolve({name: 'dashboard'}).href">Dashboard</Tab>
         <Tab value="graphs" as="a" :href="router.resolve({name: 'graphs'}).href">Graphs</Tab>
         <Tab value="advice" as="a" :href="router.resolve({name: 'advice'}).href">Advice</Tab>
+        <Tab value="studies" as="a" :href="router.resolve({name: 'studies'}).href">Studies</Tab>
       </TabList>
     </Tabs>
     <section v-if="tab === 'graphs'" aria-label="Graphs"><SlideGraphs /></section>
+    <GuessTheArm v-else-if="route.name === 'guess-the-arm'" />
+    <Studies v-else-if="tab === 'studies'" />
     <template v-else>
     <p v-if="error" role="alert">{{ error }}</p>
     <DataTable v-else-if="tab === 'advice'" :value="rows" :loading="loading" data-key="problem" striped-rows class="advice-table" :sort-field="adviceSort.field" :sort-order="adviceSort.order" @sort="event => adviceSort = {field: event.sortField, order: event.sortOrder}">
