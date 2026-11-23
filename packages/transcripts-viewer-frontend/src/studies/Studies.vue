@@ -14,5 +14,7 @@ onMounted(() => {pageReady.value = true})
     <p>How closely does the recorded bit score track advice length in surprisal runs?</p>
     <a href="#/studies/text-features">Text features by length</a>
     <p>Compare the kinds of advice text produced by both arms at similar lengths.</p>
+    <a href="#/studies/how-chains-compress">How chains compress</a>
+    <p>When advice improves, does the run trim the old text or rewrite it?</p>
   </section>
 </template>

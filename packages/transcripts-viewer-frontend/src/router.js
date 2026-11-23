@@ -10,6 +10,7 @@ export const router=createRouter({
     {path:'/graphs',name:'graphs',component},
     {path:'/advice',name:'advice',component},
     {path:'/studies',name:'studies',component,meta:{study:true}},
+    {path:'/studies/how-chains-compress',name:'how-chains-compress',component,meta:{study:true}},
     {path:'/studies/text-features',name:'text-features',component,meta:{study:true}},
     {path:'/studies/bits-against-characters',name:'bits-against-characters',component,meta:{study:true}},
     {path:'/studies/reliability-at-length',name:'reliability-at-length',component,meta:{study:true}},
