@@ -14,7 +14,7 @@ WITH RECURSIVE features AS MATERIALIZED (
   JOIN advices a ON a.id = ta.advice_id LEFT JOIN features ON features.advice_id = a.id
   WHERE p."cap-strategy" IN ('characters','surprisal')
 ), values_by_turn AS MATERIALIZED (
-  SELECT units.*, j.key AS feature, j.value AS value
+  SELECT problem,arm,bin,j.key AS feature,j.value AS value
   FROM units, json_each(units.features) j WHERE j.key <> 'id'
 ), bins AS MATERIALIZED (
   SELECT problem,arm,bin,feature,count(*) AS turns,count(value) AS measured_turns,avg(value) AS mean

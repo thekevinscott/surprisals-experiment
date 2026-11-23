@@ -58,7 +58,8 @@ test('short mode excludes length 32, keeps length 31, reports coverage and leave
   db.prepare('INSERT INTO params VALUES (?,?,?)').run(id,problem,arm)
   for(const table of ['windows','forks','turns','turn_advice'])db.prepare(`INSERT INTO ${table} VALUES (?,?)`).run(id,id)
   db.prepare('INSERT INTO advices VALUES (?,?)').run(id,'😀'.repeat(length))
-  features.push({id,python:arm==='surprisal'?(length===31?1:0):(length===31?0:1)})
+  const value=arm==='surprisal'?(length===31?1:0):(length===31?0:1)
+  features.push({id,python:value,tokens_per_char:2*value,question_overlap:value,program:value})
  }
  try {
   const query=short_only=>JSON.parse(db.prepare(sql).get({features:JSON.stringify(features),short_only}).result)
@@ -70,6 +71,11 @@ test('short mode excludes length 32, keeps length 31, reports coverage and leave
   assert.equal(short.problems.find(p=>p.problem==='long').characters_turns,null)
   assert.equal(short.summary[0].shared_problems,1);assert.equal(short.summary[0].characters_turns,1)
   assert.equal(all.summary[0].shared_problems,2);assert.equal(all.summary[0].characters_turns,3)
+  for(const feature of ['python','tokens_per_char','question_overlap','program']){
+    const scale=feature==='tokens_per_char'?2:1
+    assert.equal(short.problems.find(p=>p.problem==='short'&&p.feature===feature).difference,scale)
+    assert.equal(all.problems.find(p=>p.problem==='short'&&p.feature===feature).difference,0)
+  }
   assert.deepEqual(short.pooled,all.pooled);assert.deepEqual(short.chains,all.chains)
  } finally {db.close()}
 })
