@@ -10,5 +10,7 @@ onMounted(() => {pageReady.value = true})
     <p>Read an advice text and guess which cap produced it.</p>
     <a href="#/studies/reliability-at-length">Reliability at matched length</a>
     <p>Compare T’s test pass rates for advice from both arms at similar lengths.</p>
+    <a href="#/studies/bits-against-characters">Bits against characters</a>
+    <p>How closely does the recorded bit score track advice length in surprisal runs?</p>
   </section>
 </template>

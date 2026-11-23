@@ -1,3 +1,4 @@
+import {bitsAgainstCharacters} from './endpoints/studies/bits-against-characters/index.js'
 import {reliabilityAtLength} from './endpoints/studies/reliability-at-length/index.js'
 import {registerStudy} from './endpoints/studies/guess-the-arm/index.js'
 import {graph as window_bests} from './endpoints/graphs/window-bests/index.js'
@@ -91,6 +92,7 @@ export function createApi(directory) {
     const problem=await getProblem(db,request.params.id,request.query.file,request.query.start)
     return problem ?? reply.code(404).send({error:'Problem not found'})
   })
+  app.get('/api/studies/bits-against-characters', () => bitsAgainstCharacters(db))
   app.get('/api/studies/reliability-at-length', {schema: {querystring: {type: 'object', properties: {mode: {type: 'string', enum: ['all', 'chain'], default: 'all'}}}}}, request => reliabilityAtLength(db, request.query.mode))
   registerStudy(app, () => db, directory)
   return app
