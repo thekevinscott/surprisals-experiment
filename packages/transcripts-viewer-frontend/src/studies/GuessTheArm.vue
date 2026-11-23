@@ -56,6 +56,26 @@ onUnmounted(() => {controller.abort(); document.removeEventListener('keydown', k
   <section class="guess-study" aria-label="Guess the arm">
     <a href="#/studies">← Studies</a>
     <h2>Guess the arm</h2>
+    <details>
+      <summary>Findings so far</summary>
+      <p><strong>Pilot, 2026-11-23. One reader (Kevin), 21 of 94 items answered, no feedback during the test.</strong></p>
+      <p>Question: at equal length, can a reader tell which cap produced an advice text?</p>
+      <p>Design: for each of 47 problems, the surprisal run's best advice is paired with the passing advice from the characters run that is nearest in length (median gap 1 character, largest 17). Items are shown one at a time in a fixed shuffled order with nothing but the text.</p>
+      <p>Result: 12 of 21 correct (57%). This is consistent with guessing (two-sided binomial p ≈ 0.66). By true arm: characters 5 of 7, surprisal 7 of 14.</p>
+      <p>What it supports:</p>
+      <ul>
+        <li>No obvious tell at equal length. A reader who could spot the arm 80% of the time would rarely score this low.</li>
+        <li>The reader's working rule was "clear means surprisal, messy means characters". Half of the surprisal texts (7 of 14) read as messy enough to be guessed characters.</li>
+      </ul>
+      <p>What it does not support:</p>
+      <ul>
+        <li>That the two arms are the same at equal length. A modest tell (say 65% accuracy) fits 21 guesses as well as no tell does.</li>
+        <li>Anything about where each arm ends. The pairing compares the surprisal run's end point with a midpoint of the characters run, which goes on to much shorter advice.</li>
+        <li>Anything about bits or about how reliably T solves from the advice.</li>
+      </ul>
+      <p>Limits: one reader who knows the hypotheses; the two texts of a pair come from the same problem, so guesses are not fully independent.</p>
+      <p>The remaining 73 items are still blind: only totals were disclosed to the reader.</p>
+    </details>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="loading" role="status">Loading…</p>
     <template v-else-if="results">
