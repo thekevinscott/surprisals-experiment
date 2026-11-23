@@ -91,7 +91,7 @@ export function createApi(directory) {
     const problem=await getProblem(db,request.params.id,request.query.file,request.query.start)
     return problem ?? reply.code(404).send({error:'Problem not found'})
   })
-  app.get('/api/studies/reliability-at-length', () => reliabilityAtLength(db))
+  app.get('/api/studies/reliability-at-length', {schema: {querystring: {type: 'object', properties: {mode: {type: 'string', enum: ['all', 'chain'], default: 'all'}}}}}, request => reliabilityAtLength(db, request.query.mode))
   registerStudy(app, () => db, directory)
   return app
 }
