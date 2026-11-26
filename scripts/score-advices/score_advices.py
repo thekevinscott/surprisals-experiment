@@ -1,4 +1,4 @@
-"""Start a RunPod scorer, give every character-arm advice a surprisal score, delete the pod."""
+"""Start a RunPod scorer, give every character-arm advice a surprisal score, release the pod."""
 
 import argparse
 import asyncio
@@ -41,7 +41,7 @@ POD = {
     ],
 }
 READY_TIMEOUT = 1800
-DELETE_TIMEOUT = 120
+RELEASE_TIMEOUT = 120
 CONCURRENCY = 32
 
 
@@ -66,6 +66,19 @@ def create_pod(key: str) -> str:
     return pod["id"]
 
 
+def scorer_settings(pod: dict) -> dict:
+    cmd = pod["cmd"]
+    flags = {flag: cmd[cmd.index(flag) + 1] if flag in cmd else None for flag in ("--model", "--max-model-len")}
+    return {"image": pod["image"], **flags}
+
+
+def start_pod(pod_id: str, key: str) -> None:
+    result = request("POST", f"{API}/pods/{pod_id}/action", key, json={"action": "start"})
+    if result.status_code != 200:
+        raise RuntimeError(f"Pod start returned {result.status_code}: {result.text}")
+    stamp(f"Started pod {pod_id} at ${result.json().get('cost')}/hr")
+
+
 def wait_ready(pod_id: str, key: str) -> str:
     base_url = f"https://{pod_id}-8000.proxy.runpod.net/v1"
     deadline = time.monotonic() + READY_TIMEOUT
@@ -82,6 +95,8 @@ def wait_ready(pod_id: str, key: str) -> str:
             pod = request("GET", f"{API}/pods/{pod_id}", key).json().get("status")
         except (httpx2.HTTPError, ValueError) as error:
             pod = type(error).__name__
+        if pod in ("EXITED", "ERROR"):
+            raise RuntimeError(f"Pod {pod_id} became {pod} before it was ready")
         status = f"Pod {pod_id} {pod}, /v1/models {models}"
         if status != last or time.monotonic() - printed >= 30:
             stamp(status)
@@ -90,30 +105,33 @@ def wait_ready(pod_id: str, key: str) -> str:
     raise TimeoutError(f"Pod {pod_id} did not become ready")
 
 
-def delete_pod(pod_id: str, key: str) -> bool:
+def release(pod_id: str, key: str, *, owned: bool) -> bool:
+    """Delete a pod this script created; only stop one it did not."""
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     url = f"{API}/pods/{pod_id}"
-    deadline = time.monotonic() + DELETE_TIMEOUT
+    done, final, accepted = ("Deleted", "TERMINATED", (204, 404)) if owned else ("Stopped", "EXITED", (200, 409))
+    deadline = time.monotonic() + RELEASE_TIMEOUT
     sent = False
     while time.monotonic() < deadline:
         try:
             if not sent:
-                result = request("DELETE", url, key)
-                sent = result.status_code in (204, 404)
+                result = request("DELETE", url, key) if owned else request("POST", f"{url}/action", key, json={"action": "stop"})
+                sent = result.status_code in accepted
                 if not sent:
-                    stamp(f"Delete pod {pod_id} returned {result.status_code}: {result.text}")
+                    stamp(f"Pod {pod_id} release returned {result.status_code}: {result.text}")
             if sent:
                 result = request("GET", url, key)
-                if result.status_code == 404 or result.json().get("status") == "TERMINATED":
-                    stamp(f"Deleted pod {pod_id}")
+                if result.status_code == 404 or result.json().get("status") == final:
+                    stamp(f"{done} pod {pod_id}")
                     if POD_ID_FILE.exists() and POD_ID_FILE.read_text().strip() == pod_id:
                         POD_ID_FILE.unlink()
                     return True
         except (httpx2.HTTPError, ValueError) as error:
-            stamp(f"Delete pod {pod_id}: {error}")
+            stamp(f"Pod {pod_id} release: {error}")
         time.sleep(2)
-    stamp(f"!!!!! POD {pod_id} NOT CONFIRMED DELETED. IT MAY STILL BE BILLING. Rerun with --delete-pod {pod_id} !!!!!")
+    flag = "--delete-pod" if owned else "--stop-pod"
+    stamp(f"!!!!! POD {pod_id} NOT CONFIRMED {done.upper()}. IT MAY STILL BE BILLING. Rerun with {flag} {pod_id} !!!!!")
     return False
 
 
@@ -162,30 +180,42 @@ async def score(base_url: str) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--delete-pod", metavar="ID", help="Only delete this pod and confirm it is gone")
+    parser.add_argument("--stop-pod", metavar="ID", help="Only stop this pod and confirm it has exited")
     args = parser.parse_args()
     key = os.environ["RUNPOD_API_KEY"]
-    if args.delete_pod:
-        return 0 if delete_pod(args.delete_pod, key) else 1
+    if args.delete_pod or args.stop_pod:
+        return 0 if release(args.delete_pod or args.stop_pod, key, owned=bool(args.delete_pod)) else 1
 
     result = request("GET", f"{API}/pods", key)
     result.raise_for_status()
-    if existing := [pod for pod in result.json()["pods"] if pod["name"] == POD_NAME]:
+    existing = [pod for pod in result.json()["pods"] if pod["name"] == POD_NAME]
+    if len(existing) > 1 or existing and existing[0]["status"] != "EXITED":
         for pod in existing:
-            print(f"Pod {pod['id']} named {POD_NAME} already exists ({pod['status']})", flush=True)
+            print(f"Pod {pod['id']} named {POD_NAME} is {pod['status']}; not touching it", flush=True)
         return 1
+    if existing:
+        result = request("GET", f"{API}/pods/{existing[0]['id']}", key)
+        result.raise_for_status()
+        if (found := scorer_settings(result.json())) != (wanted := scorer_settings(POD)):
+            print(f"Pod {existing[0]['id']} has {found}, wanted {wanted}", flush=True)
+            return 1
 
-    # SIGTERM unwinds like Ctrl-C so the finally below deletes the pod.
+    # SIGTERM unwinds like Ctrl-C so the finally below releases the pod.
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     pod_id = None
-    scored = deleted = False
+    scored = released = False
     try:
-        pod_id = create_pod(key)
+        if existing:
+            pod_id = existing[0]["id"]
+            start_pod(pod_id, key)
+        else:
+            pod_id = create_pod(key)
         write(POD_ID_FILE, pod_id + "\n")
         scored = asyncio.run(score(wait_ready(pod_id, key)))
     finally:
         if pod_id:
-            deleted = delete_pod(pod_id, key)
-    return 0 if scored and deleted else 1
+            released = release(pod_id, key, owned=not existing)
+    return 0 if scored and released else 1
 
 
 if __name__ == "__main__":
