@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from botbox import RunResult
 
-from surprisals_experiment.config import T_PI_PROVIDER, Config
+from surprisals_experiment.config import T_PI_PROVIDER, Config, ThinkingLevel
 from surprisals_experiment.prompt import Prompt
 
 from .utils.botbox_run.botbox_run import botbox_run
@@ -22,6 +22,7 @@ async def prompt_t(
     output: Path,
     logs: Path,
     on_delta: Callable[[str, str], None] | None = None,
+    thinking: ThinkingLevel | None = None,
 ) -> RunResult:
     """Run T, write its streams, proxy log and transcripts live to `logs`, and return its exit."""
     output.mkdir(parents=True, exist_ok=False)
@@ -32,6 +33,7 @@ async def prompt_t(
         api_key=config.api_key.get_secret_value(),
         instructions=INSTRUCTIONS(),
         on_delta=on_delta,
+        thinking=thinking,
     )
     with TemporaryDirectory() as directory:
         advice_dir = Path(directory)

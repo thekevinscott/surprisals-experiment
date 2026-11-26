@@ -20,11 +20,13 @@ class TAgent(RetryingPiAgent):
         api_key: str,
         instructions: str,
         on_delta: Callable[[str, str], None] | None,
+        thinking: str | None = None,
     ):
         super().__init__(provider, model=model, api_key=api_key)
         self.route = route
         self.instructions = instructions
         self.on_delta = on_delta
+        self.thinking = thinking
 
     def command(self) -> str:
         return (
@@ -32,6 +34,7 @@ class TAgent(RetryingPiAgent):
             + " --tools read,write"
             + " --append-system-prompt "
             + shlex.quote(self.instructions)
+            + (f" --thinking {self.thinking}" if self.thinking else "")
         )
 
     def stage_auth(self, home) -> None:
