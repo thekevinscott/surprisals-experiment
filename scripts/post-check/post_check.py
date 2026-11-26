@@ -30,7 +30,7 @@ EX_TEMPFAIL = 75
 async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-run", required=True, help="Run folder name under experiments/surprisal/runs")
-    parser.add_argument("--effort", required=True, choices=("low", "medium"), help="T thinking level")
+    parser.add_argument("--effort", required=True, choices=("off", "medium"), help="T thinking level")
     parser.add_argument("--output", type=Path, required=True, help="Directory for summary.json")
     args = parser.parse_args()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
