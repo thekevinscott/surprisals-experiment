@@ -1,4 +1,4 @@
-"""Give a finished run's final advice to fresh T samples at one thinking level and test them."""
+"""Give a finished run's advice or original question to fresh T samples and test them."""
 
 import argparse
 import asyncio
@@ -31,6 +31,7 @@ async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-run", required=True, help="Run folder name under experiments/surprisal/runs")
     parser.add_argument("--effort", required=True, choices=("off", "medium"), help="T thinking level")
+    parser.add_argument("--input", choices=("advice", "question"), default="advice", help="Text given to T")
     parser.add_argument("--output", type=Path, required=True, help="Directory for summary.json")
     args = parser.parse_args()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
@@ -43,14 +44,21 @@ async def main() -> int:
         "problem_dir": ROOT / Path(settings["problem_dir"]).relative_to(REMOTE_ROOT),
         "output": source_run,
     })
-    database = ExperimentDatabase(config.output)
     problem = QuestionDatabase(config.problem_dir)
-    result, _ = await read_progress(Run(config, database, problem, {}))
-    if result["turn_id"] is None:
-        print(f"{args.source_run} has no passing advice", flush=True)
-        return 0
-    advice, = await database.query(FINAL_ADVICE, turn_id=result["turn_id"])
-    ts = config.output / advice["id"] / "post-check" / args.effort / "ts"
+    if args.input == "question":
+        text = await problem.question
+        ts = ROOT / "experiments" / "post-check-baseline" / "problems" / config.problem_dir.name / args.effort / "ts"
+        input_summary = {"problem_id": config.problem_dir.name, "input": "question"}
+    else:
+        database = ExperimentDatabase(config.output)
+        result, _ = await read_progress(Run(config, database, problem, {}))
+        if result["turn_id"] is None:
+            print(f"{args.source_run} has no passing advice", flush=True)
+            return 0
+        advice, = await database.query(FINAL_ADVICE, turn_id=result["turn_id"])
+        text = advice["text"]
+        ts = config.output / advice["id"] / "post-check" / args.effort / "ts"
+        input_summary = {"advice": advice["id"]}
 
     def final_attempt(sample: int) -> Path | None:
         attempts = sorted((ts / str(sample) / "attempts").glob("*"), key=lambda attempt: int(attempt.name))
@@ -73,7 +81,7 @@ async def main() -> int:
                 try:
                     async with asyncio.timeout(config.t_sample_timeout):
                         t_run = await prompt_t(
-                            config, advice["text"], output=source, logs=attempt, thinking=args.effort
+                            config, text, output=source, logs=attempt, thinking=args.effort
                         )
                         write(
                             attempt / "generation.json",
@@ -124,7 +132,7 @@ async def main() -> int:
     samples = [all_passed(sample) for sample in range(config.t_samples)]
     summary = {
         "source_run": args.source_run,
-        "advice": advice["id"],
+        **input_summary,
         "effort": args.effort,
         "all_passed": samples,
         "passed": sum(passed is True for passed in samples),
