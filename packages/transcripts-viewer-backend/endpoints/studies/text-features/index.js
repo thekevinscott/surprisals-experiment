@@ -13,7 +13,7 @@ const groups = [
 export async function textFeatures(db, directory, mode = 'all') {
   const lines = await readFile(join(directory, 'studies/text-features/features.jsonl'), 'utf8')
   const features = `[${lines.trim().split('\n').filter(Boolean).join(',')}]`
-  const [row] = await db.query(sql, {features, short_only: mode === 'short' ? 1 : 0})
+  const [row] = await db.query(sql, {features, short_only: mode === 'short' ? 1 : 0, finals_only: mode === 'finals' ? 1 : 0})
   const result = JSON.parse(row.result)
   return {...result, groups:groups.map(group=>({...group,features:group.features.filter(feature=>result.features.includes(feature))}))}
 }

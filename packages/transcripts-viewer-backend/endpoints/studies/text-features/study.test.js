@@ -23,7 +23,7 @@ test('turn-weighted curves, equally weighted shared bands, Unicode, undefined fe
   turn('0010','characters','ab',0);turn('0010','surprisal','abcdefgh',1)
   turn('empty','characters','',null);turn('empty','surprisal','',null)
   db.prepare('INSERT INTO advice_improvements VALUES (?,?,?)').run(chain,7,chain)
-  const r=JSON.parse(db.prepare(sql).get({features:JSON.stringify(features),short_only:0}).result)
+  const r=JSON.parse(db.prepare(sql).get({features:JSON.stringify(features),short_only:0,finals_only:0}).result)
   const p=r.problems.find(p=>p.problem==='0002'&&p.feature==='non_ascii')
   assert.equal(p.shared_bins,2);assert.equal(p.characters_mean,.125);assert.equal(p.surprisal_mean,.5);assert.equal(p.difference,.375)
   assert.ok(Math.abs(r.pooled.find(p=>p.arm==='characters'&&p.bin===2&&p.feature==='non_ascii').mean-1/6)<1e-14)
@@ -45,7 +45,7 @@ test('exact two-sided sign test excludes ties',()=>{
   db.prepare('INSERT INTO advices VALUES (?,?)').run(id,'ab')
   features.push({id,python:i===5||arm==='surprisal'?1:0})
  }
- try {const r=JSON.parse(db.prepare(sql).get({features:JSON.stringify(features),short_only:0}).result)
+ try {const r=JSON.parse(db.prepare(sql).get({features:JSON.stringify(features),short_only:0,finals_only:0}).result)
  assert.equal(r.summary[0].sign_test_p,.0625);assert.equal(r.summary[0].ties,1);assert.equal(r.summary[0].median_difference,1)
  }finally{db.close()}
 })
@@ -62,7 +62,7 @@ test('short mode excludes length 32, keeps length 31, reports coverage and leave
   features.push({id,python:value,tokens_per_char:2*value,question_overlap:value,program:value})
  }
  try {
-  const query=short_only=>JSON.parse(db.prepare(sql).get({features:JSON.stringify(features),short_only}).result)
+  const query=short_only=>JSON.parse(db.prepare(sql).get({features:JSON.stringify(features),short_only,finals_only:0}).result)
   const all=query(0),short=query(1),p=short.problems.find(p=>p.problem==='short')
   assert.equal(all.problems.find(p=>p.problem==='short').difference,0)
   assert.equal(p.difference,1);assert.equal(p.shared_bins,1)
@@ -77,5 +77,27 @@ test('short mode excludes length 32, keeps length 31, reports coverage and leave
     assert.equal(all.problems.find(p=>p.problem==='short'&&p.feature===feature).difference,0)
   }
   assert.deepEqual(short.pooled,all.pooled);assert.deepEqual(short.chains,all.chains)
+ } finally {db.close()}
+})
+test('finals mode counts each run once by its last improvement and pairs across bands',()=>{
+ const db=new DatabaseSync(':memory:')
+ db.exec(`CREATE TABLE params(run_id,problem_id,"cap-strategy"); CREATE TABLE windows(id,run_id); CREATE TABLE forks(id,window_id); CREATE TABLE turns(id,fork_id); CREATE TABLE turn_advice(turn_id,advice_id); CREATE TABLE advices(id,content); CREATE TABLE advice_improvements(run_id,turn,advice_id);`)
+ const features=[]
+ for(const [arm,texts] of [['characters',['ab','abcd','abcd']],['surprisal',['ab','abcdefgh','abcdefgh']]]){
+  db.prepare('INSERT INTO params VALUES (?,?,?)').run(arm,'0002',arm)
+  db.prepare('INSERT INTO windows VALUES (?,?)').run(arm,arm);db.prepare('INSERT INTO forks VALUES (?,?)').run(arm,arm)
+  texts.forEach((text,i)=>{
+   const turn=`${arm}-${i}`,advice=`${arm}-${text}`
+   db.prepare('INSERT INTO turns VALUES (?,?)').run(turn,arm);db.prepare('INSERT INTO turn_advice VALUES (?,?)').run(turn,advice)
+   if(i<2){db.prepare('INSERT INTO advices VALUES (?,?)').run(advice,text);db.prepare('INSERT INTO advice_improvements VALUES (?,?,?)').run(arm,i+1,advice)
+    features.push({id:advice,python:arm==='surprisal'?text.length/8:text.length/4-1})}
+  })
+ }
+ try {
+  const r=JSON.parse(db.prepare(sql).get({features:JSON.stringify(features),short_only:0,finals_only:1}).result)
+  const p=r.problems[0]
+  assert.equal(p.shared_bins,1);assert.equal(p.characters_turns,1);assert.equal(p.surprisal_turns,1)
+  assert.equal(p.characters_mean,0);assert.equal(p.surprisal_mean,1);assert.equal(p.difference,1)
+  assert.deepEqual(r.pooled.map(p=>[p.arm,p.bin,p.turns]),[['characters',4,1],['surprisal',6,1]])
  } finally {db.close()}
 })

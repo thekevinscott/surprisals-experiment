@@ -12,7 +12,15 @@ WITH RECURSIVE features AS MATERIALIZED (
   JOIN windows w ON w.run_id = p.run_id JOIN forks f ON f.window_id = w.id
   JOIN turns t ON t.fork_id = f.id JOIN turn_advice ta ON ta.turn_id = t.id
   JOIN advices a ON a.id = ta.advice_id LEFT JOIN features ON features.advice_id = a.id
-  WHERE p."cap-strategy" IN ('characters','surprisal')
+  WHERE p."cap-strategy" IN ('characters','surprisal') AND :finals_only = 0
+  UNION ALL
+  SELECT p.problem_id,p."cap-strategy",h.run_id,a.id,
+    CAST(floor(2 * log2(nullif(length(a.content),0))) AS INTEGER),features.features
+  FROM paired JOIN params p ON p.problem_id = paired.problem
+  JOIN advice_improvements h ON h.run_id = p.run_id
+  JOIN advices a ON a.id = h.advice_id LEFT JOIN features ON features.advice_id = a.id
+  WHERE p."cap-strategy" IN ('characters','surprisal') AND :finals_only = 1
+    AND h.turn = (SELECT max(turn) FROM advice_improvements WHERE run_id = h.run_id)
 ), values_by_turn AS MATERIALIZED (
   SELECT problem,arm,bin,j.key AS feature,j.value AS value
   FROM units, json_each(units.features) j WHERE j.key <> 'id'
@@ -22,7 +30,7 @@ WITH RECURSIVE features AS MATERIALIZED (
 ), shared AS (
   SELECT c.problem,c.bin,c.feature,c.mean AS characters_mean,s.mean AS surprisal_mean,
     c.turns AS characters_turns,s.turns AS surprisal_turns
-  FROM bins c JOIN bins s USING(problem,bin,feature)
+  FROM bins c JOIN bins s ON s.problem=c.problem AND s.feature=c.feature AND (s.bin=c.bin OR :finals_only = 1)
   WHERE c.arm='characters' AND s.arm='surprisal' AND (:short_only = 0 OR c.bin < 10)
 ), problems AS MATERIALIZED (
   SELECT paired.problem,names.feature,count(shared.bin) AS shared_bins,
