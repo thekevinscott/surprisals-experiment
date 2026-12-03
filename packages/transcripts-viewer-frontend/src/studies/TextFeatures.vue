@@ -14,7 +14,7 @@ watch(mode, async value=>{
   loading.value=true
   try {
     const result=await queryJson(`/api/studies/text-features?mode=${value}`,request.signal)
-    if(!request.signal.aborted){data.value=result;finals.value=value==='finals'}
+    if(!request.signal.aborted){data.value=result;finals.value=value==='finals-points'}
   } catch(e){if(!request.signal.aborted)error.value=queryError(e,request.signal)}
   finally {if(!request.signal.aborted){loading.value=false;pageReady.value=true}}
 },{immediate:true})
@@ -41,9 +41,10 @@ const path=(feature,arm)=>points(feature,arm).map((p,i,rows)=>p.mean==null?'':`$
     <div class="mode-switch">
       <button :aria-pressed="mode==='all'" @click="mode='all'">All shared bands</button>
       <button :aria-pressed="mode==='short'" @click="mode='short'">Short bands only (under 32 characters)</button>
-      <button :aria-pressed="mode==='finals'" @click="mode='finals'">Finals only</button>
+      <button :aria-pressed="mode==='finals'" @click="mode='finals'">Finals (binned)</button>
+      <button :aria-pressed="mode==='finals-points'" @click="mode='finals-points'">Finals (points)</button>
     </div>
-    <p>At equal length, does advice differ in kind between arms? {{ mode==='finals' ? 'Each run contributes once, with its final advice (its last best-so-far improvement), across all paired problems.' : 'Every turn contributes its advice text, including repeated uses, across all paired problems.' }} Length is measured in Unicode code points and grouped in half-octave bands. {{ mode==='finals' ? 'Each problem pairs its surprisal final with its characters final directly, ignoring bands.' : 'For each problem, arm means use equal weight over shared bands containing turns from both arms.' }} Positive differences mean higher feature values for surprisal; they do not imply better advice.</p>
+    <p>At equal length, does advice differ in kind between arms? {{ mode.startsWith('finals') ? 'Each run contributes once, with its final advice (its last best-so-far improvement), across all paired problems.' : 'Every turn contributes its advice text, including repeated uses, across all paired problems.' }} Length is measured in Unicode code points and grouped in half-octave bands. {{ mode.startsWith('finals') ? 'Each problem pairs its surprisal final with its characters final directly, ignoring bands.' : 'For each problem, arm means use equal weight over shared bands containing turns from both arms.' }} Positive differences mean higher feature values for surprisal; they do not imply better advice.</p>
     <p v-if="error" role="alert">{{ error }}</p><p v-else-if="!data">Loading…</p>
     <template v-else>
       <p>Non-ASCII counts code points above U+007F. Letter share counts ASCII letters and spaces. Dictionary words are ASCII-letter pieces of at least three letters, lowercased, found in /usr/share/dict/words. Python means compile succeeds and the text contains a newline or =, (, or :.</p>

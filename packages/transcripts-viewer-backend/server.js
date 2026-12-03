@@ -95,7 +95,7 @@ export function createApi(directory) {
     return problem ?? reply.code(404).send({error:'Problem not found'})
   })
   app.get('/api/studies/how-chains-compress', () => howChainsCompress(db, directory))
-  app.get('/api/studies/text-features', {schema: {querystring: {type: 'object', properties: {mode: {type: 'string', enum: ['all', 'short', 'finals'], default: 'all'}}}}}, request => textFeatures(db, directory, request.query.mode))
+  app.get('/api/studies/text-features', {schema: {querystring: {type: 'object', properties: {mode: {type: 'string', enum: ['all', 'short', 'finals', 'finals-points'], default: 'all'}}}}}, request => textFeatures(db, directory, request.query.mode))
   app.get('/api/studies/bits-against-characters', () => bitsAgainstCharacters(db))
   app.get('/api/studies/reliability-at-length', {schema: {querystring: {type: 'object', properties: {mode: {type: 'string', enum: ['all', 'chain'], default: 'all'}}}}}, request => reliabilityAtLength(db, request.query.mode))
   registerStudy(app, () => db, directory)

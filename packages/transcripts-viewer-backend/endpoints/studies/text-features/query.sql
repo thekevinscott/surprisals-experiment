@@ -58,10 +58,10 @@ WITH RECURSIVE features AS MATERIALIZED (
     min(higher_surprisal,higher_characters) FROM totals
   UNION ALL SELECT feature,k+1,probability*(n-k)/(k+1),n,tail FROM binomial WHERE k<tail
 ), pooled AS (
-  SELECT arm,CASE WHEN :finals_only = 1 THEN min(x) ELSE v.bin END AS bin,feature,
+  SELECT arm,CASE WHEN :finals_points = 1 THEN min(x) ELSE v.bin END AS bin,feature,
     count(*) AS turns,count(value) AS measured_turns,avg(value) AS mean
   FROM values_by_turn v WHERE v.bin IS NOT NULL
-  GROUP BY arm,v.bin,feature,CASE WHEN :finals_only = 1 THEN unit END ORDER BY feature,arm,bin
+  GROUP BY arm,v.bin,feature,CASE WHEN :finals_points = 1 THEN unit END ORDER BY feature,arm,bin
 ), chains AS (
   SELECT p.problem_id AS problem,p."cap-strategy" AS arm,h.run_id,h.turn,length(a.content) AS length,
     a.content,f.features
