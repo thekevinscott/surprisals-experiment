@@ -7,7 +7,8 @@ WITH RECURSIVE features AS MATERIALIZED (
   GROUP BY problem_id HAVING count(DISTINCT "cap-strategy") = 2
 ), units AS MATERIALIZED (
   SELECT p.problem_id AS problem, p."cap-strategy" AS arm, t.id, a.id AS advice_id,
-    CAST(floor(2 * log2(nullif(length(a.content),0))) AS INTEGER) AS bin, features.features
+    CAST(floor(2 * log2(nullif(length(a.content),0))) AS INTEGER) AS bin, features.features,
+    2 * log2(nullif(length(a.content),0)) AS x
   FROM paired JOIN params p ON p.problem_id = paired.problem
   JOIN windows w ON w.run_id = p.run_id JOIN forks f ON f.window_id = w.id
   JOIN turns t ON t.fork_id = f.id JOIN turn_advice ta ON ta.turn_id = t.id
@@ -15,14 +16,15 @@ WITH RECURSIVE features AS MATERIALIZED (
   WHERE p."cap-strategy" IN ('characters','surprisal') AND :finals_only = 0
   UNION ALL
   SELECT p.problem_id,p."cap-strategy",h.run_id,a.id,
-    CAST(floor(2 * log2(nullif(length(a.content),0))) AS INTEGER),features.features
+    CAST(floor(2 * log2(nullif(length(a.content),0))) AS INTEGER),features.features,
+    2 * log2(nullif(length(a.content),0))
   FROM paired JOIN params p ON p.problem_id = paired.problem
   JOIN advice_improvements h ON h.run_id = p.run_id
   JOIN advices a ON a.id = h.advice_id LEFT JOIN features ON features.advice_id = a.id
   WHERE p."cap-strategy" IN ('characters','surprisal') AND :finals_only = 1
     AND h.turn = (SELECT max(turn) FROM advice_improvements WHERE run_id = h.run_id)
 ), values_by_turn AS MATERIALIZED (
-  SELECT problem,arm,bin,j.key AS feature,j.value AS value
+  SELECT problem,arm,bin,j.key AS feature,j.value AS value,units.id AS unit,x
   FROM units, json_each(units.features) j WHERE j.key <> 'id'
 ), bins AS MATERIALIZED (
   SELECT problem,arm,bin,feature,count(*) AS turns,count(value) AS measured_turns,avg(value) AS mean
@@ -56,8 +58,10 @@ WITH RECURSIVE features AS MATERIALIZED (
     min(higher_surprisal,higher_characters) FROM totals
   UNION ALL SELECT feature,k+1,probability*(n-k)/(k+1),n,tail FROM binomial WHERE k<tail
 ), pooled AS (
-  SELECT arm,bin,feature,count(*) AS turns,count(value) AS measured_turns,avg(value) AS mean
-  FROM values_by_turn WHERE bin IS NOT NULL GROUP BY arm,bin,feature ORDER BY feature,arm,bin
+  SELECT arm,CASE WHEN :finals_only = 1 THEN min(x) ELSE v.bin END AS bin,feature,
+    count(*) AS turns,count(value) AS measured_turns,avg(value) AS mean
+  FROM values_by_turn v WHERE v.bin IS NOT NULL
+  GROUP BY arm,v.bin,feature,CASE WHEN :finals_only = 1 THEN unit END ORDER BY feature,arm,bin
 ), chains AS (
   SELECT p.problem_id AS problem,p."cap-strategy" AS arm,h.run_id,h.turn,length(a.content) AS length,
     a.content,f.features

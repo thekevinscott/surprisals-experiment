@@ -79,17 +79,18 @@ test('short mode excludes length 32, keeps length 31, reports coverage and leave
   assert.deepEqual(short.pooled,all.pooled);assert.deepEqual(short.chains,all.chains)
  } finally {db.close()}
 })
-test('finals mode counts each run once by its last improvement and pairs across bands',()=>{
+test('finals mode counts each run once by its last improvement, pairs across bands, and pools one point per final',()=>{
  const db=new DatabaseSync(':memory:')
  db.exec(`CREATE TABLE params(run_id,problem_id,"cap-strategy"); CREATE TABLE windows(id,run_id); CREATE TABLE forks(id,window_id); CREATE TABLE turns(id,fork_id); CREATE TABLE turn_advice(turn_id,advice_id); CREATE TABLE advices(id,content); CREATE TABLE advice_improvements(run_id,turn,advice_id);`)
  const features=[]
- for(const [arm,texts] of [['characters',['ab','abcd','abcd']],['surprisal',['ab','abcdefgh','abcdefgh']]]){
-  db.prepare('INSERT INTO params VALUES (?,?,?)').run(arm,'0002',arm)
-  db.prepare('INSERT INTO windows VALUES (?,?)').run(arm,arm);db.prepare('INSERT INTO forks VALUES (?,?)').run(arm,arm)
+ for(const problem of ['0002','0010'])for(const [arm,texts] of [['characters',['ab','abcd','abcd']],['surprisal',['ab','abcdefgh','abcdefgh']]]){
+  const run=`${arm}-${problem}`
+  db.prepare('INSERT INTO params VALUES (?,?,?)').run(run,problem,arm)
+  db.prepare('INSERT INTO windows VALUES (?,?)').run(run,run);db.prepare('INSERT INTO forks VALUES (?,?)').run(run,run)
   texts.forEach((text,i)=>{
-   const turn=`${arm}-${i}`,advice=`${arm}-${text}`
-   db.prepare('INSERT INTO turns VALUES (?,?)').run(turn,arm);db.prepare('INSERT INTO turn_advice VALUES (?,?)').run(turn,advice)
-   if(i<2){db.prepare('INSERT INTO advices VALUES (?,?)').run(advice,text);db.prepare('INSERT INTO advice_improvements VALUES (?,?,?)').run(arm,i+1,advice)
+   const turn=`${run}-${i}`,advice=`${run}-${text}`
+   db.prepare('INSERT INTO turns VALUES (?,?)').run(turn,run);db.prepare('INSERT INTO turn_advice VALUES (?,?)').run(turn,advice)
+   if(i<2){db.prepare('INSERT INTO advices VALUES (?,?)').run(advice,text);db.prepare('INSERT INTO advice_improvements VALUES (?,?,?)').run(run,i+1,advice)
     features.push({id:advice,python:arm==='surprisal'?text.length/8:text.length/4-1})}
   })
  }
@@ -98,6 +99,6 @@ test('finals mode counts each run once by its last improvement and pairs across 
   const p=r.problems[0]
   assert.equal(p.shared_bins,1);assert.equal(p.characters_turns,1);assert.equal(p.surprisal_turns,1)
   assert.equal(p.characters_mean,0);assert.equal(p.surprisal_mean,1);assert.equal(p.difference,1)
-  assert.deepEqual(r.pooled.map(p=>[p.arm,p.bin,p.turns]),[['characters',4,1],['surprisal',6,1]])
+  assert.deepEqual(r.pooled.map(p=>[p.arm,p.bin,p.turns]),[['characters',4,1],['characters',4,1],['surprisal',6,1],['surprisal',6,1]])
  } finally {db.close()}
 })
