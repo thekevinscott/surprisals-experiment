@@ -19,12 +19,13 @@ test('advice table graph uses the slider turns and lengths with absent, accepted
   assert.match(html,/M20,20 H257\.\d+ V43\.\d+ H292/)
   assert.match(html,/Not yet accepted/)
   assert.doesNotMatch(html,/class="screen-label"/)
-  history[0].screens=[{id:'pass',status:'PASS',passed:18}];history[0].screen_status='PASS'
+  history[0].screens=[{id:'pass',status:'PASS',passed:18},{id:'retry',status:'PASS',passed:18}];history[0].screen_status='PASS'
   history[1].screens=[{id:'partial',status:'UNFINISHED',passed:19}];history[1].screen_status='UNFINISHED'
   const accepted={id:'old',turn:1,steps_back:1,length:20,content:'older advice'}
   html=await render({accepted_id:'old',accepted,final_length:9,count:2})
   assert.match(html,/Accepted = 1 step back from the final · 20 chars vs final’s 9/)
   assert.match(html,/PASS 18\/20/);assert.match(html,/UNFINISHED 19\/20/)
+  assert.doesNotMatch(html,/18\/20 · (PASS )?18\/20/)
   assert.match(html,/pass accepted trajectory-point/)
   html=await render({accepted_id:'other',accepted:{...accepted,id:'other',turn:20},final_length:9,count:3})
   assert.match(html,/accepted-outside/);assert.match(html,/outside the best-so-far line/)

@@ -20,10 +20,11 @@ WITH cells AS (
   LEFT JOIN problems ON problems.id = params.problem_id
 ), run_rows AS (
   SELECT params.problem_id, params."cap-strategy" AS arm,
-    json_object('id', params.run_id, 'cells', json(COALESCE((
+    json_object('id', params.run_id, 'arm', params."cap-strategy", 'total_turns', COALESCE(run_turn_counts.total_turns, 0), 'cells', json(COALESCE((
       SELECT json_group_array(json(value) ORDER BY id) FROM cells WHERE cells.run_id = params.run_id
     ), '[]'))) AS value
   FROM params
+  LEFT JOIN run_turn_counts ON run_turn_counts.run_id = params.run_id
   WHERE params."cap-strategy" IN ('characters', 'surprisal')
 ), pairs AS (
   SELECT problem_id,

@@ -66,7 +66,8 @@ const trajectory = computed(() => {
   const path = points.map((point, i) => i ? `H${point.x} V${point.y}` : `M${point.x},${point.y}`).join(' ')
   return {points, path:`${path} H${x(props.totalTurns)}`}
 })
-const resultLabel = point => point.screens?.map(screen => `${screen.status} ${screen.passed}/20`).join(' · ') ?? ''
+const screenLabel = (point, status = false) => [...new Set((point.screens ?? []).map(screen => `${status ? screen.status + ' ' : ''}${screen.passed}/20`))].join(' · ')
+const resultLabel = point => screenLabel(point, true)
 const pointLabel = point => `Turn ${point.turn} · ${point.length} chars${resultLabel(point) ? ' · ' + resultLabel(point) : ''}`
 // These measurements only stabilize presentation; improvement selection is computed in SQL.
 watch([contentElement, measurement], ([content, entries], _, cleanup) => {
@@ -104,7 +105,7 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
           :title="`${pointLabel(history[i])}\n${history[i].content}`" :aria-pressed="i === selected"
           @mouseenter="hoveredPoint = i" @mouseleave="hoveredPoint = null" @focus="hoveredPoint = i" @blur="hoveredPoint = null" @click="selected = i">
           <span class="trajectory-marker"></span>
-          <span v-if="history[i].screens?.length" class="screen-label">{{ history[i].screens.map(screen => `${screen.passed}/20`).join(' · ') }}</span>
+          <span v-if="history[i].screens?.length" class="screen-label">{{ screenLabel(history[i]) }}</span>
           <span v-if="history[i].advice_id === accepted?.id" class="accepted-label">Accepted</span>
         </button>
         <span v-if="accepted && !acceptedInHistory" class="accepted-outside" :style="{left:`${x(accepted.turn) / 3}%`, top:`${y(accepted.length) / 90 * 100}%`}" :title="`Accepted at turn ${accepted.turn}: ${accepted.length} chars\n${accepted.content}`">◆ Accepted</span>

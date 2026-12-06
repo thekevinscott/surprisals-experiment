@@ -2,6 +2,7 @@
 import {ref} from 'vue'
 import {useRouter} from 'vue-router'
 import ScreenSample from './ScreenSample.vue'
+import AdviceCell from '../../components/AdviceCell.vue'
 defineProps({run: Object})
 const router = useRouter(), opened = ref(null)
 const sampleLabel = sample => sample.passed === 1 ? 'pass' : sample.passed === 0 ? 'fail' : 'unfinished'
@@ -9,6 +10,7 @@ const sampleLabel = sample => sample.passed === 1 ? 'pass' : sample.passed === 0
 <template>
   <section class="screen-run" :data-run="run.id">
     <a class="source-run" :href="router.resolve({name:'run', params:{id:run.id}}).href">{{ run.id }}</a>
+    <AdviceCell class="screen-advice" :run-id="run.id" :turn="0" :total-turns="run.total_turns" :surprisal="run.arm === 'surprisal'" :label="`${run.id} advice turn`" />
     <p v-if="!run.cells.length">No screen cell recorded.</p>
     <article v-for="screen in run.cells" :key="screen.id" class="screen-cell" :data-screen="screen.id">
       <div class="screen-heading"><strong :class="screen.status.toLowerCase()">{{ screen.status }}</strong><span>{{ screen.passed ?? '—' }}/20 · {{ screen.effort }}</span></div>
@@ -30,6 +32,7 @@ const sampleLabel = sample => sample.passed === 1 ? 'pass' : sample.passed === 0
 </template>
 <style scoped>
 .screen-run { min-width:0; }
+.screen-advice { margin:12px 0; }
 .source-run, small { display:block; font-size:11px; overflow-wrap:anywhere; }
 small { color:var(--viewer-muted); margin:6px 0; }
 .screen-cell { padding:12px 0; }

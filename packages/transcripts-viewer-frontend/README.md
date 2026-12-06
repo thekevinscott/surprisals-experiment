@@ -84,7 +84,7 @@ lazy response shapes, exact transcript preservation, attempts, file containment,
 for every endpoint, missing-file recovery, and the copied database schema.
 Frontend tests cover shared connection lifecycle, reconnects and cancellation.
 
-The Advice table cells graph the same best-passing-advice history as their sliders:
+The Advice table and screen study source-run cells graph the same best-passing-advice history as their sliders:
 turn on x, character length on y. Select a graph point or move its slider to
 inspect that advice. Recorded screens add k/20 labels; accepted advice is marked
 with its walk-back distance. The graph loads when its cell enters the viewport

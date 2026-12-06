@@ -10,6 +10,7 @@ import {screen, screenSample} from './index.js'
 import {getTranscript} from '../../transcripts/index.js'
 const execute = promisify(execFile)
 const schema = await readFile(new URL('../../../lib/schema.sql', import.meta.url), 'utf8')
+import {views} from '../../../lib/views.js'
 const refresh = new URL('../../../scripts/refresh-screen.mjs', import.meta.url)
 
 test('screen snapshot pairs runs, preserves each advice/cell, distinguishes nulls, and refreshes exact sample artifacts', async () => {
@@ -29,6 +30,7 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
   const sourceDb = new DatabaseSync(source)
   sourceDb.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;')
   sourceDb.exec(schema)
+  sourceDb.exec(views)
   sourceDb.prepare('INSERT INTO runs(id) VALUES (?)').run('runs/c')
   sourceDb.prepare('INSERT INTO runs(id) VALUES (?)').run('runs/s')
   sourceDb.prepare('INSERT INTO params(run_id,"cap-strategy","problem-dir") VALUES (?,?,?)').run('runs/c','characters','data/0001')
@@ -66,6 +68,8 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     const pair = result.problems[0]
     assert.equal(pair.problem,'0001')
     assert.equal(pair.characters.length,1); assert.equal(pair.surprisal.length,1)
+    assert.equal(pair.characters[0].arm,'characters'); assert.equal(pair.characters[0].total_turns,0)
+    assert.equal(pair.surprisal[0].arm,'surprisal')
     const cells = [...pair.characters[0].cells, ...pair.surprisal[0].cells]
     assert.deepEqual(Object.fromEntries(cells.map(cell => [cell.id,cell.status])), {
       'screen/runs/earlier':'FAIL', 'screen/runs/pass':'PASS', 'screen/runs/short':'UNFINISHED',

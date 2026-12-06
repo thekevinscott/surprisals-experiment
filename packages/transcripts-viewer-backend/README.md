@@ -39,12 +39,12 @@ UNFINISHED; exactly 20 non-null outcomes pass at 18/20 or more. Tests display
 the original `tests.json` for the selected attempt. Screen transcript links
 use the existing T transcript renderer. Original post-check samples are excluded.
 
-The Advice table's inline graph uses its existing `advice-history` rows, in the
-same order as the slider, with character lengths added. Screen overlays use the
-shared `scripts/post-check/passing_advices.sql` to identify acceptance and its
-walk-back distance. The graph line still represents only best-so-far improvements;
-an accepted candidate outside that series is a separate labeled marker at its
-original turn. Question summaries use the existing nullable advice reference and
+The Advice table and screen study reuse the same inline graph. It uses its existing `advice-history` rows, in the
+same order as the slider, with character lengths added. The shared
+`scripts/post-check/successful_advice.sql` and `advice_improvements.sql` define
+original sample qualification and the best-so-far chain for both graph and loop.
+Screen overlays accept only candidates on that chain and report their walk-back
+distance; other recorded screen checks remain in the screen results. Question summaries use the existing nullable advice reference and
 question text from problems. Refresh rebuilds only the screen tables in the
 replacement snapshot, including this nullable-reference change.
 
