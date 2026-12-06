@@ -1,5 +1,5 @@
 <script setup>
-import {computed, ref, watch, onUnmounted} from 'vue'
+import {computed, ref, watch, onMounted, onUnmounted} from 'vue'
 import AdviceSolutions from './AdviceSolutions.vue'
 import Button from 'primevue/button'
 import RunTranscriptButton from './RunTranscriptButton.vue'
@@ -8,9 +8,10 @@ import TokenText from './TokenText.vue'
 import Dialog from 'primevue/dialog'
 import AdviceScrubber from './AdviceScrubber.vue'
 import {queryJson} from '../utils/query-json.js'
-const props = defineProps({sharedHeight:Number, hidePopout:Boolean, initialHistory:Array, initialSelected:{type:Number,default:0}, runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array, transcripts:Array, turnId:String, samples:Array})
+const props = defineProps({sharedHeight:Number, hidePopout:Boolean, initialHistory:Array, initialMaxLength:Number, initialScreening:Object, initialSelected:{type:Number,default:0}, runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array, transcripts:Array, turnId:String, samples:Array})
 const emit = defineEmits(['height'])
 const bodyHeight = computed(() => Math.max(tallest.value ?? 0, props.sharedHeight ?? 0) || null)
+const cellElement = ref(null), maxLength = ref(props.initialMaxLength ?? 0), screening = ref(props.initialScreening ?? null)
 const popoutOpen = ref(false), trajectoryOpen = ref(true), hoveredPoint = ref(null)
 const selected = ref(props.initialSelected), history = ref(props.initialHistory ?? null), error = ref('')
 const contentElement = ref(null)
@@ -18,40 +19,55 @@ const measurement = ref(null), tallest = ref(null), solutionsOpen = ref(false)
 watch(tallest, value => emit('height', value ?? 0))
 let pending, controller
 watch(() => props.runId, () => {
-  controller?.abort(); pending = null; history.value = null; selected.value = 0; tallest.value = null; error.value = ''
+  controller?.abort(); pending = null; history.value = null; selected.value = 0; tallest.value = null; error.value = ''; screening.value = null; maxLength.value = 0
+  if (cellElement.value) observer?.observe(cellElement.value)
 })
-onUnmounted(() => controller?.abort())
-async function activate() {
-  if (history.value || pending || !props.runId) return pending
+let observer
+onMounted(() => {
+  observer = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) { observer.disconnect(); activate() }
+  })
+  observer.observe(cellElement.value)
+})
+onUnmounted(() => {controller?.abort(); observer?.disconnect()})
+async function activate(force = false) {
+  if ((!force && history.value) || pending || !props.runId) return pending
+  const selectedAdvice = force ? history.value?.[selected.value]?.advice_id : null
   const scope = new AbortController(); controller = scope
   error.value = ''
   pending = (async () => {
     try {
       const result = await queryJson(`/api/runs/${encodeURIComponent(props.runId)}/advice-history`, scope.signal)
-      if (!scope.signal.aborted) { history.value = result.history; selected.value = result.history.length - 1 }
+      if (!scope.signal.aborted) {
+        history.value = result.history; maxLength.value = result.max_length; screening.value = result.screening
+        const restored = result.history.findIndex(point => point.advice_id === selectedAdvice)
+        selected.value = restored < 0 ? result.history.length - 1 : restored
+      }
     } catch (e) { if (!scope.signal.aborted) error.value = e.message }
     finally { if (!scope.signal.aborted) { pending = null } }
   })()
   return pending
 }
 async function openPopout() {
-  await activate()
+  await activate(true)
   popoutOpen.value = true
 }
 const current = computed(() => history.value === null
   ? {best_advice:props.score, content:props.content, tokens:props.tokens, transcripts:props.transcripts, turn_id:props.turnId, samples:props.samples, turn:props.turn + 1}
   : history.value[selected.value])
 const currentTranscript = computed(() => current.value?.transcripts?.at(-1))
+const accepted = computed(() => screening.value?.accepted)
+const acceptedInHistory = computed(() => history.value?.some(point => point.advice_id === accepted.value?.id))
+const x = turn => 20 + (turn - 1) / Math.max(1, props.totalTurns - 1) * 272
+const y = length => 62 - length / Math.max(1, maxLength.value) * 42
 const trajectory = computed(() => {
   if (!history.value?.length) return null
-  const scores = history.value.map(point => point.best_advice)
-  const low = Math.min(...scores), high = Math.max(...scores)
-  const x = turn => 4 + (turn - 1) / Math.max(1, props.totalTurns - 1) * 292
-  const y = score => high === low ? 30 : 54 - (score - low) / (high - low) * 48
-  const points = history.value.map(point => ({x: x(point.turn), y: y(point.best_advice)}))
+  const points = history.value.map(point => ({x:x(point.turn), y:y(point.length)}))
   const path = points.map((point, i) => i ? `H${point.x} V${point.y}` : `M${point.x},${point.y}`).join(' ')
-  return {points, path: `${path} H${x(props.totalTurns)}`}
+  return {points, path:`${path} H${x(props.totalTurns)}`}
 })
+const resultLabel = point => point.screens?.map(screen => `${screen.status} ${screen.passed}/20`).join(' · ') ?? ''
+const pointLabel = point => `Turn ${point.turn} · ${point.length} chars${resultLabel(point) ? ' · ' + resultLabel(point) : ''}`
 // These measurements only stabilize presentation; improvement selection is computed in SQL.
 watch([contentElement, measurement], ([content, entries], _, cleanup) => {
   if (props.hidePopout || !content) return
@@ -67,22 +83,38 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
 }, {flush:'post'})
 </script>
 <template>
-  <div class="advice-cell" :class="{'advice-modal':hidePopout}">
-    <section v-if="hidePopout" class="trajectory-row">
+  <div ref="cellElement" class="advice-cell" :data-run="runId" :class="{'advice-modal':hidePopout}">
+    <section class="trajectory-row">
       <div class="trajectory-header">
-        <button class="trajectory-toggle" :aria-expanded="trajectoryOpen" @click="trajectoryOpen = !trajectoryOpen; hoveredPoint = null">{{ trajectoryOpen ? '▾' : '▸' }} Graph</button>
-        <span v-if="hoveredPoint != null" role="tooltip">Turn {{ history[hoveredPoint].turn }} · Best advice: {{ history[hoveredPoint].best_advice.toLocaleString(undefined, {maximumFractionDigits: 3}) }} {{ surprisal ? 'bits' : 'chars' }}</span>
+        <button class="trajectory-toggle" :aria-expanded="trajectoryOpen" @click="trajectoryOpen = !trajectoryOpen; hoveredPoint = null; if (trajectoryOpen) activate(true)">{{ trajectoryOpen ? '▾' : '▸' }} Graph</button>
+        <span v-if="hoveredPoint != null" role="tooltip">{{ pointLabel(history[hoveredPoint]) }}</span>
       </div>
-      <div v-show="trajectoryOpen" class="trajectory-plot">
-        <svg class="trajectory" viewBox="0 0 300 60" preserveAspectRatio="none" role="group" :aria-label="`${label}: best advice trajectory`">
-          <title>Best advice over turns 1–{{ totalTurns }}. Selected turn {{ current?.turn }}: {{ current?.best_advice }}</title>
+      <p v-if="history === null" class="screen-note">Loading advice history…</p>
+      <div v-else v-show="trajectoryOpen" class="trajectory-plot">
+        <svg class="trajectory" viewBox="0 0 300 90" preserveAspectRatio="none" role="group" :aria-label="`${label}: best passing advice length by turn`">
+          <title>The slider's best passing advice over turns 1–{{ totalTurns }}. Select a point to inspect its advice.</title>
+          <text x="2" y="10">Chars</text><text x="2" y="20">{{ maxLength }}</text><text x="2" y="65">0</text>
           <path v-if="trajectory" :d="trajectory.path" fill="none" stroke="var(--viewer-link)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+          <text x="20" y="84">Turn 1</text><text x="292" y="84" text-anchor="end">Turn {{ totalTurns }}</text>
         </svg>
-        <button v-for="(point, i) in trajectory?.points ?? []" :key="i" class="trajectory-point" :style="{left: `${point.x / 3}%`, top: `${point.y / 60 * 100}%`}" :aria-label="`Select turn ${history[i].turn}: best advice ${history[i].best_advice} ${surprisal ? 'bits' : 'chars'}`" :aria-pressed="i === selected"
+        <button v-for="(point, i) in trajectory?.points ?? []" :key="i" class="trajectory-point"
+          :class="[history[i].screen_status?.toLowerCase(), {accepted:history[i].advice_id === accepted?.id}]"
+          :data-advice="history[i].advice_id" :data-turn="history[i].turn"
+          :style="{left:`${point.x / 3}%`, top:`${point.y / 90 * 100}%`}" :aria-label="pointLabel(history[i])"
+          :title="`${pointLabel(history[i])}\n${history[i].content}`" :aria-pressed="i === selected"
           @mouseenter="hoveredPoint = i" @mouseleave="hoveredPoint = null" @focus="hoveredPoint = i" @blur="hoveredPoint = null" @click="selected = i">
           <span class="trajectory-marker"></span>
+          <span v-if="history[i].screens?.length" class="screen-label">{{ history[i].screens.map(screen => `${screen.passed}/20`).join(' · ') }}</span>
+          <span v-if="history[i].advice_id === accepted?.id" class="accepted-label">Accepted</span>
         </button>
+        <span v-if="accepted && !acceptedInHistory" class="accepted-outside" :style="{left:`${x(accepted.turn) / 3}%`, top:`${y(accepted.length) / 90 * 100}%`}" :title="`Accepted at turn ${accepted.turn}: ${accepted.length} chars\n${accepted.content}`">◆ Accepted</span>
       </div>
+      <p v-if="accepted" class="accepted-summary">Accepted = {{ accepted.steps_back }} {{ accepted.steps_back === 1 ? 'step' : 'steps' }} back from the final · {{ accepted.length }} chars vs final’s {{ screening.final_length }}.<span v-if="!acceptedInHistory"> Separate marker: accepted advice is outside the best-so-far line.</span></p>
+      <p v-else-if="screening?.accepted_id === 'question'" class="accepted-summary">Accepted = original question (floor), after {{ screening.count }} advices.</p>
+      <p v-else-if="screening?.next_id === null && screening.question_screens?.length" class="screen-note">No advice accepted. Original question screen failed.</p>
+      <p v-else class="screen-note">Not yet accepted.<template v-if="screening?.next"> Next to screen = {{ screening.next.steps_back === 0 ? 'final advice' : `advice ${screening.next.steps_back} ${screening.next.steps_back === 1 ? 'step' : 'steps'} back from the final` }}.</template><template v-else-if="screening?.next_id === 'question'"> Next to screen = original question.</template></p>
+      <details v-if="accepted" class="accepted-text"><summary>Accepted advice</summary><pre>{{ accepted.content }}</pre></details>
+      <details v-if="screening?.question" class="accepted-text"><summary>Original question · floor</summary><p v-for="screen in screening.question_screens" :key="screen.id">{{ screen.status }} {{ screen.passed }}/20</p><pre>{{ screening.question }}</pre></details>
     </section>
     <div class="advice-main">
       <div class="advice-details">
@@ -103,7 +135,7 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
       <AdviceScrubber v-model="selected" :turns="history?.map(point => point.turn) ?? [turn + 1]" :loaded="history !== null" :label="label" @activate="activate" />
       <small class="advice-source">Turn {{ current?.turn }}</small>
     </div>
-    <Dialog v-model:visible="popoutOpen" modal dismissable-mask header="Advice" :style="{width:'90vw', height:'90vh'}" :pt="{content:{style:{display:'flex', flex:'1', minHeight:'0', overflow:'hidden'}}}"><AdviceCell v-if="popoutOpen" v-bind="props" hide-popout :shared-height="undefined" :initial-history="history" :initial-selected="selected" /></Dialog>
+    <Dialog v-model:visible="popoutOpen" modal dismissable-mask header="Advice" :style="{width:'90vw', height:'90vh'}" :pt="{content:{style:{display:'flex', flex:'1', minHeight:'0', overflow:'hidden'}}}"><AdviceCell v-if="popoutOpen" v-bind="props" hide-popout :shared-height="undefined" :initial-history="history" :initial-max-length="maxLength" :initial-screening="screening" :initial-selected="selected" /></Dialog>
   </div>
 </template>
 <style scoped>
@@ -117,10 +149,11 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
 .trajectory-header { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .trajectory-toggle { border:0; padding:4px 0; background:none; color:inherit; font:inherit; cursor:pointer; }
 .trajectory-header [role="tooltip"] { font-size:12px; color:var(--viewer-muted); }
-.advice-modal .trajectory { display:block; width:100%; height:140px; }
-.trajectory-plot { position:relative; height:140px; }
-.trajectory-point { position:absolute; transform:translate(-50%, -50%); display:grid; place-items:center; width:6px; height:6px; padding:0; border:0; border-radius:50%; background:none; cursor:pointer; outline:none; }
-.trajectory-marker { width:6px; height:6px; border-radius:50%; background:var(--viewer-link); }
+.trajectory { display:block; width:100%; height:150px; }
+.trajectory text { fill:var(--viewer-muted); font:9px sans-serif; }
+.trajectory-plot { position:relative; height:150px; margin:0 12px; }
+.trajectory-point { color:var(--viewer-link); position:absolute; transform:translate(-50%, -50%); display:grid; place-items:center; width:6px; height:6px; padding:0; border:0; border-radius:50%; background:none; cursor:pointer; outline:none; }
+.trajectory-marker { width:6px; height:6px; border-radius:50%; background:currentColor; }
 .trajectory-point[aria-pressed="true"], .trajectory-point[aria-pressed="true"] .trajectory-marker { width:10px; height:10px; background:var(--viewer-text); }
 .trajectory-point:focus-visible { outline:2px solid var(--viewer-link); outline-offset:2px; }
 .advice-modal .advice-main { display:flex; flex:1; min-height:0; }
@@ -134,4 +167,16 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
 .advice-body { box-sizing:content-box; transition:height 200ms ease; }
 .advice-content { font-family:ui-monospace, monospace; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
 .advice-measure { position:absolute; width:100%; height:0; overflow:hidden; visibility:hidden; pointer-events:none; z-index:-1; }
+.trajectory-point.pass, .accepted-summary, .accepted-outside { color:var(--viewer-pass); }
+.trajectory-point.fail { color:var(--viewer-fail); }
+.trajectory-point.unfinished { color:light-dark(#ac6500, #f4bd63); }
+.trajectory-point.accepted { outline:2px solid var(--viewer-pass); outline-offset:4px; }
+.screen-label, .accepted-label { position:absolute; white-space:nowrap; font-size:10px; }
+.screen-label { top:10px; right:0; }
+.accepted-label { bottom:12px; right:0; font-weight:bold; }
+.accepted-outside { position:absolute; transform:translate(-50%,-50%); font-size:11px; white-space:nowrap; }
+.accepted-summary, .screen-note { margin:6px 0; font-size:11px; }
+.screen-note { color:var(--viewer-muted); }
+.accepted-text { font-size:11px; margin:6px 0; }
+.accepted-text pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 </style>

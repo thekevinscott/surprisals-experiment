@@ -12,19 +12,27 @@ export function screenTables(root: string): TableDef[] {
   const sample = 'surprisal/runs/*/advices/*/screen/*/ts/*/attempts/*'
   const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
   const globs: Record<string, string> = {
-    screen_cells: 'screen/runs/*/run.json',
-    screen_results: 'screen/runs/*/summary.json',
+    screen_cells: '{screen/runs/*/run.json,walkback/runs/*/summary.json}',
+    screen_results: '{screen,walkback}/runs/*/summary.json',
     screen_files: `${sample}/{generation.json,tests.json,transcripts/**/*.jsonl}`,
   }
   const sources: Record<string, TableDef['onFile']> = {
     screen_cells: path => {
-      const {params} = read(path)
-      return [{id: relative(root, dirname(path)), run_id: `runs/${params['source-run']}`, effort: params.effort}]
+      const record = read(path), id = relative(root, dirname(path))
+      if (record.history) return record.history.map((_step: unknown, position: number) => ({
+        id: `${id}#history/${position}`, run_id: `runs/${record.source_run}`, effort: 'medium',
+      }))
+      return [{id, run_id: `runs/${record.params['source-run']}`, effort: record.params.effort}]
     },
     screen_results: path => {
-      const summary = read(path)
-      return [{cell_id: relative(root, dirname(path)), advice_id: `runs/${summary.source_run}/${summary.advice}`,
-        effort: summary.effort, all_passed: JSON.stringify(summary.all_passed), passed: summary.passed}]
+      const summary = read(path), id = relative(root, dirname(path))
+      const result = (step: typeof summary, cell_id: string, effort: string) => ({
+        cell_id, advice_id: step.input === 'question' || step.advice === 'question' ? null : `runs/${summary.source_run}/${step.advice}`,
+        effort, all_passed: JSON.stringify(step.all_passed), passed: step.passed,
+      })
+      return summary.history
+        ? summary.history.map((step: typeof summary, position: number) => result(step, `${id}#history/${position}`, 'medium'))
+        : [result(summary, id, summary.effort)]
     },
     screen_files: path => {
       const id = relative(source, path), parts = id.split('/')

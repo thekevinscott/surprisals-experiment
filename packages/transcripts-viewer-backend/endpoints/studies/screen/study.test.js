@@ -44,6 +44,9 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
   await cell('infra','s','final',[...Array(19).fill(true),null],19)
   await cell('running','s')
   await cell('short','c','final',[true],1)
+  await file('screen/runs/floor/run.json', {params:{'source-run':'s', effort:'medium'}})
+  await file('screen/runs/floor/summary.json', {source_run:'s', input:'question', problem_id:'0001', effort:'medium', all_passed:full, passed:20})
+  sourceDb.prepare('INSERT INTO problems(id,"question.txt") VALUES (?,?)').run('0001','Original question')
   const sample = 'surprisal/runs/c/advices/final/screen/medium/ts/0/attempts'
   const transcriptPath = `${sample}/1/transcripts/--solution--/t.jsonl`
   const original = '{"role":"system","content":"repeat"}\n\n{"role":"system","content":"repeat"}\n{"role":"assistant","content":\n'
@@ -66,8 +69,10 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     const cells = [...pair.characters[0].cells, ...pair.surprisal[0].cells]
     assert.deepEqual(Object.fromEntries(cells.map(cell => [cell.id,cell.status])), {
       'screen/runs/earlier':'FAIL', 'screen/runs/pass':'PASS', 'screen/runs/short':'UNFINISHED',
-      'screen/runs/infra':'UNFINISHED', 'screen/runs/running':'RUNNING',
+      'screen/runs/infra':'UNFINISHED', 'screen/runs/running':'RUNNING', 'screen/runs/floor':'PASS',
     })
+    const floor = cells.find(cell => cell.id === 'screen/runs/floor')
+    assert.equal(floor.advice_id,null); assert.equal(floor.is_question,1); assert.equal(floor.content,'Original question')
     const passed = cells.find(cell => cell.id === 'screen/runs/pass')
     assert.equal(passed.length,7); assert.equal(passed.content,'😀 final')
     assert.equal(passed.passed,18); assert.equal(passed.samples.length,20)
@@ -93,6 +98,26 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     assert.equal((await screen(db)).problems[0].surprisal[0].cells.find(c=>c.id==='screen/runs/running').status,'PASS')
     assert.equal((await getTranscript(db,id,0,99)).total,1)
     assert.equal((await getTranscript(db,'original',0,0)).total,1)
+    await file('walkback/runs/walked/summary.json',{source_run:'c',accepted:'advices/earlier',steps_back:1,history:[
+      {advice:'advices/final',chars:7,passed:17,all_passed:failed},
+      {advice:'advices/earlier',chars:14,passed:20,all_passed:full},
+    ]})
+    await file('walkback/runs/floor/summary.json',{source_run:'s',accepted:'question',steps_back:1,history:[
+      {advice:'advices/final',chars:15,passed:17,all_passed:failed},
+      {advice:'question',chars:17,passed:20,all_passed:full},
+    ]})
+    sqlite.close(); sqlite=null
+    const walked=join(root,'walked.db')
+    await execute(process.execPath,[refresh.pathname,root,refreshed,walked])
+    sqlite=new DatabaseSync(walked)
+    const history=(await screen(db)).problems[0]
+    const earlier=history.characters[0].cells.find(c=>c.id==='walkback/runs/walked#history/1')
+    assert.equal(earlier.advice_id,'runs/c/advices/earlier'); assert.equal(earlier.status,'PASS'); assert.equal(earlier.content,'earlier advice')
+    const question=history.surprisal[0].cells.find(c=>c.id==='walkback/runs/floor#history/1')
+    assert.equal(question.is_question,1); assert.equal(question.content,'Original question'); assert.equal(question.status,'PASS')
+    assert.ok(history.characters[0].cells.some(c=>c.id==='screen/runs/earlier'))
+    const {attempts:historyAttempts}=await screenSample(db,'walkback/runs/walked#history/0',0)
+    assert.equal(historyAttempts.length,2); assert.equal(historyAttempts[1].tests,tests)
     const untouched=new DatabaseSync(source,{readOnly:true})
     assert.equal(untouched.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='screen_cells'").get().n,0)
     untouched.close()

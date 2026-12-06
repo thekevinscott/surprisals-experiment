@@ -1,3 +1,8 @@
+WITH overlay AS MATERIALIZED (
+  -- SCREEN_WALKBACK
+), overlay_points AS MATERIALIZED (
+  SELECT value FROM overlay, json_each(overlay.result, '$.points')
+)
 -- :run_id identifies the displayed winner's run. Turns are one-based.
 SELECT json_group_array(json_object(
   'best_advice', history.best_advice,
@@ -5,6 +10,9 @@ SELECT json_group_array(json_object(
   'turn_id', advice_turn.id,
   'samples', (SELECT json_group_array(json_object('id', id, 'position', position) ORDER BY position) FROM ts WHERE turn_id = advice_turn.id),
   'advice_id', history.advice_id,
+  'length', length(advices.content),
+  'screens', json(COALESCE((SELECT json_extract(value,'$.screens') FROM overlay_points WHERE json_extract(value,'$.id') = history.advice_id), '[]')),
+  'screen_status', (SELECT json_extract(value,'$.status') FROM overlay_points WHERE json_extract(value,'$.id') = history.advice_id),
   'content', advices.content,
   'tokens', json(advices.tokens),
   'transcripts', (
@@ -25,7 +33,9 @@ SELECT json_group_array(json_object(
           SELECT 1 FROM turns WHERE fork_id = fork.id AND position >= settings.fork_turns
         )))
   )
-) ORDER BY history.turn) AS history
+) ORDER BY history.turn) AS history,
+max(COALESCE(max(length(advices.content)), 0), COALESCE((SELECT json_extract(result,'$.accepted.length') FROM overlay), 0)) AS max_length,
+(SELECT json_remove(result, '$.points') FROM overlay) AS screening
 FROM advice_improvements AS history
 JOIN advices ON advices.id = history.advice_id
 JOIN settings ON settings.run_id = history.run_id

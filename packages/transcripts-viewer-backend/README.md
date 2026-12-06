@@ -24,7 +24,7 @@ node packages/transcripts-viewer-backend/scripts/refresh-screen.mjs \
   /path/to/experiments /path/to/current-viewer.db /path/to/new-viewer.db
 ```
 
-The first argument contains both `screen/` and `surprisal/`. DirSQL reads screen
+The first argument contains `screen/`, `walkback/` (when recorded), and `surprisal/`. DirSQL reads screen
 cell metadata, summaries, generation/test files, and original transcript lines.
 The script backs up the existing snapshot, including committed WAL changes,
 and updates only screen data in that copy; the destination must not exist.
@@ -38,3 +38,18 @@ Missing summaries show RUNNING. Null or incomplete outcome arrays show
 UNFINISHED; exactly 20 non-null outcomes pass at 18/20 or more. Tests display
 the original `tests.json` for the selected attempt. Screen transcript links
 use the existing T transcript renderer. Original post-check samples are excluded.
+
+The Advice table's inline graph uses its existing `advice-history` rows, in the
+same order as the slider, with character lengths added. Screen overlays use the
+shared `scripts/post-check/passing_advices.sql` to identify acceptance and its
+walk-back distance. The graph line still represents only best-so-far improvements;
+an accepted candidate outside that series is a separate labeled marker at its
+original turn. Question summaries use the existing nullable advice reference and
+question text from problems. Refresh rebuilds only the screen tables in the
+replacement snapshot, including this nullable-reference change.
+
+Walk-back loop `summary.json` history entries are also ingested as screen
+results, with source ids `walkback/runs/<cell>#history/<index>`. Their original
+advice, passed count and outcome array supply chart annotations; the fixed
+medium effort follows the loop contract. Existing screen retries remain visible.
+No walk-back runs or provider requests are started by the viewer or refresh.

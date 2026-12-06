@@ -1,4 +1,5 @@
 import {readFile} from 'node:fs/promises'
+import {walkbackSql} from '../studies/screen/index.js'
 
 const sql = await readFile(new URL('./list-advice.sql', import.meta.url), 'utf8')
 
@@ -14,9 +15,10 @@ export async function adviceIndex(db) {
   }))}
 }
 
-const historySql = await readFile(new URL('./get-advice-history.sql', import.meta.url), 'utf8')
+const historySql = (await readFile(new URL('./get-advice-history.sql', import.meta.url), 'utf8'))
+  .replace('-- SCREEN_WALKBACK', walkbackSql.trim().replace(/;$/, '').replaceAll(':run', ':run_id'))
 
 export async function adviceHistory(db, run_id) {
   const [row] = await db.query(historySql, {run_id})
-  return {history: JSON.parse(row.history)}
+  return {history: JSON.parse(row.history), max_length: row.max_length, screening: JSON.parse(row.screening)}
 }

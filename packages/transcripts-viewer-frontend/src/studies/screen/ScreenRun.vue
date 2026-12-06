@@ -13,11 +13,11 @@ const sampleLabel = sample => sample.passed === 1 ? 'pass' : sample.passed === 0
     <article v-for="screen in run.cells" :key="screen.id" class="screen-cell" :data-screen="screen.id">
       <div class="screen-heading"><strong :class="screen.status.toLowerCase()">{{ screen.status }}</strong><span>{{ screen.passed ?? '—' }}/20 · {{ screen.effort }}</span></div>
       <small>{{ screen.id }}</small>
-      <template v-if="screen.advice_id">
-        <small>{{ screen.advice_id }}</small>
+      <template v-if="screen.advice_id || screen.is_question">
+        <small>{{ screen.is_question ? 'Original question · floor' : screen.advice_id }}</small>
         <p v-if="screen.content === null">Advice text is missing from this snapshot.</p>
         <template v-else><p class="length">{{ screen.length }} characters</p><pre>{{ screen.content }}</pre></template>
-        <div class="samples" aria-label="Screen samples">
+        <div v-if="!screen.is_question" class="samples" aria-label="Screen samples">
           <button v-for="sample in screen.samples" :key="sample.position" :class="sampleLabel(sample)"
             :aria-label="`T${sample.position}: ${sampleLabel(sample)} — transcript and tests`"
             @click="opened = {screen, sample}">T{{ sample.position }} · {{ sampleLabel(sample) }}</button>

@@ -6,7 +6,7 @@ CREATE TABLE screen_cells (
 
 CREATE TABLE screen_results (
   cell_id TEXT PRIMARY KEY REFERENCES screen_cells(id),
-  advice_id TEXT NOT NULL REFERENCES advices(id),
+  advice_id TEXT REFERENCES advices(id), -- NULL for the original question
   effort TEXT NOT NULL,
   all_passed JSON NOT NULL,
   passed INTEGER NOT NULL

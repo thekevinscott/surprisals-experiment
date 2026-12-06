@@ -1,7 +1,10 @@
 WITH cells AS (
   SELECT screen_cells.run_id, screen_cells.id,
     json_object('id', screen_cells.id, 'advice_id', results.advice_id,
-      'effort', screen_cells.effort, 'content', advices.content, 'length', length(advices.content),
+      'is_question', results.cell_id IS NOT NULL AND results.advice_id IS NULL,
+      'effort', screen_cells.effort,
+      'content', CASE WHEN results.advice_id IS NULL AND results.cell_id IS NOT NULL THEN problems."question.txt" ELSE advices.content END,
+      'length', length(CASE WHEN results.advice_id IS NULL AND results.cell_id IS NOT NULL THEN problems."question.txt" ELSE advices.content END),
       'passed', results.passed,
       'status', CASE WHEN results.cell_id IS NULL THEN 'RUNNING'
         WHEN json_array_length(results.all_passed) != 20 OR EXISTS (
@@ -13,6 +16,8 @@ WITH cells AS (
   FROM screen_cells
   LEFT JOIN screen_results AS results ON results.cell_id = screen_cells.id
   LEFT JOIN advices ON advices.id = results.advice_id
+  JOIN params ON params.run_id = screen_cells.run_id
+  LEFT JOIN problems ON problems.id = params.problem_id
 ), run_rows AS (
   SELECT params.problem_id, params."cap-strategy" AS arm,
     json_object('id', params.run_id, 'cells', json(COALESCE((

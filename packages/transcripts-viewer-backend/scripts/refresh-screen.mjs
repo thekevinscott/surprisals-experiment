@@ -27,11 +27,11 @@ try {
   try { await backup(original, destination) } finally { original.close() }
   const db = new DatabaseSync(destination)
   try {
-    db.exec(screenSchema.replaceAll('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS '))
     db.prepare('ATTACH DATABASE ? AS imported').run(shard)
     db.exec('BEGIN')
     try {
-      for (const name of ['screen_files', 'screen_results', 'screen_cells']) db.exec(`DELETE FROM main.${name}`)
+      for (const name of ['screen_files', 'screen_results', 'screen_cells']) db.exec(`DROP TABLE IF EXISTS main.${name}`)
+      db.exec(screenSchema)
       db.exec('DELETE FROM main.transcript_rows WHERE transcript_id IN (SELECT id FROM imported.transcripts)')
       for (const table of tables) {
         const columns = db.prepare(`PRAGMA imported.table_info(${table.name})`).all().map(c => `"${c.name}"`).join(', ')
