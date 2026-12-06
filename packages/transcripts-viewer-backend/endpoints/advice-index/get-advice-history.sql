@@ -35,6 +35,7 @@ SELECT json_group_array(json_object(
   )
 ) ORDER BY history.turn) AS history,
 max(COALESCE(max(length(advices.content)), 0), COALESCE((SELECT json_extract(result,'$.accepted.length') FROM overlay), 0)) AS max_length,
+max(COALESCE(max(history.best_advice), 0), COALESCE((SELECT json_extract(result,'$.accepted.bits') FROM overlay), 0)) AS max_score,
 (SELECT json_remove(result, '$.points') FROM overlay) AS screening
 FROM advice_improvements AS history
 JOIN advices ON advices.id = history.advice_id

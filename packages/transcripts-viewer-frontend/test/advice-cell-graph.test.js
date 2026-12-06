@@ -11,9 +11,9 @@ test('advice table graph uses the slider turns and lengths with absent, accepted
   const {default:Cell}=await server.ssrLoadModule('/src/components/AdviceCell.vue')
   const history=[{advice_id:'old',turn:1,best_advice:20,length:20,content:'older advice',screens:[],screen_status:'UNSCREENED'},
    {advice_id:'final',turn:70,best_advice:9,length:9,content:'1+~n%⑩ᵈ⁻¹',screens:[],screen_status:'UNSCREENED'}]
-  const render=(screening,extra={})=>renderToString(createSSRApp({render:()=>h(Cell,{initialHistory:history,initialSelected:1,initialMaxLength:20,initialScreening:screening,totalTurns:80,label:'Problem 0002 char advice turn',...extra})}))
+  const render=(screening,extra={})=>renderToString(createSSRApp({render:()=>h(Cell,{initialHistory:history,initialSelected:1,initialMaxValue:20,initialScreening:screening,totalTurns:80,label:'Problem 0002 char advice turn',...extra})}))
   let html=await render({accepted_id:null,count:2,next_id:'final',next:{position:1,steps_back:0}})
-  assert.match(html,/best passing advice length by turn/)
+  assert.match(html,/best passing advice in chars by turn/)
   assert.match(html,/data-turn="1"/);assert.match(html,/data-turn="70"/)
   assert.match(html,/1\+~n%⑩ᵈ⁻¹/);assert.match(html,/Turn 70/)
   assert.match(html,/M20,20 H257\.\d+ V43\.\d+ H292/)
@@ -39,5 +39,18 @@ test('advice table graph uses the slider turns and lengths with absent, accepted
   assert.doesNotMatch(html,/<(?:button|input|select|details)\b/)
   assert.doesNotMatch(html,/Not yet accepted|Next to screen|Accepted =/)
   assert.match(html,/trajectory-point pass accepted/)
+  assert.doesNotMatch(html, /Advice history|<text\b/)
+  history[0].best_advice=100; history[1].best_advice=25
+  html=await render({accepted_id:'other',accepted:{...accepted,id:'other',turn:20,bits:50}}, {surprisal:true,initialMaxValue:100})
+  assert.match(html,/best passing advice in bits by turn/)
+  assert.match(html,/100 bits/); assert.match(html,/25 bits/)
+  assert.match(html,/M20,20 H257\.\d+ V51\.5 H292/)
+  assert.match(html,/top:45\.55555555555556%/)
+  assert.match(html,/Accepted at turn 20: 50 bits/)
+  assert.match(html,/class="axis-label axis-unit"[^>]*>Bits/)
+  assert.doesNotMatch(html,/<text\b/)
+  html=await render(null,{surprisal:true,initialMaxValue:100,hidePopout:true})
+  assert.match(html,/M20,20 H257\.\d+ V51\.5 H292/)
+  assert.match(html,/class="axis-label axis-unit"[^>]*>Bits/)
  }finally{await server.close()}
 })

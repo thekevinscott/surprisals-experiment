@@ -74,6 +74,8 @@ test('walk-back uses the exact slider chain, ignores off-chain screens, and repo
     assert.equal(slider.history[0].screen_status,'UNFINISHED')
     assert.equal(slider.history[1].screens[0].passed,18)
     assert.equal(slider.max_length,20)
+    assert.equal(slider.max_score,11)
+    assert.deepEqual(slider.history.map(point=>point.best_advice),[11,6,4])
     sqlite.exec('DELETE FROM screen_results; DELETE FROM screen_cells;')
     for (const id of ['a','b','later']) screen(id,id,0,outcomes(0))
     result=await screenWalkback(db,'runs/c')
