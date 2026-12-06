@@ -5,17 +5,17 @@ import {DatabaseSync} from 'node:sqlite'
 import {screenWalkback} from './index.js'
 import {adviceHistory} from '../../advice-index/index.js'
 const schema = await readFile(new URL('../../../lib/schema.sql', import.meta.url), 'utf8')
-const views = await readFile(new URL('../../../lib/views.sql', import.meta.url), 'utf8')
+import {views} from '../../../lib/views.js'
 const screenSchema = await readFile(new URL('../../../lib/screen-schema.sql', import.meta.url), 'utf8')
 
-test('walk-back shares the final selector, deduplicates earlier passing advice, and reports acceptance distance and pending/floor states', async () => {
+test('walk-back uses the exact slider chain, ignores off-chain screens, and reports acceptance distance and pending/floor states', async () => {
   const sqlite = new DatabaseSync(':memory:')
   const db = {query:async(sql,params) => sqlite.prepare(sql).all(params)}
   try {
-    sqlite.exec(schema + screenSchema)
+    sqlite.exec(schema + screenSchema + views)
     sqlite.exec(`INSERT INTO runs(id) VALUES ('runs/c');
       INSERT INTO params VALUES ('runs/c','surprisal','data/0001');
-      INSERT INTO settings(run_id,t_samples) VALUES ('runs/c',5);
+      INSERT INTO settings(run_id,t_samples,fork_turns,window_solo_turns) VALUES ('runs/c',5,20,2);
       INSERT INTO problems(id,"question.txt") VALUES ('0001','Original problem');
       INSERT INTO windows VALUES ('w','runs/c',0);
       INSERT INTO forks(id,window_id,position) VALUES ('f','w',0);`)
@@ -47,32 +47,35 @@ test('walk-back shares the final selector, deduplicates earlier passing advice, 
     screen('final-fail','final',17,outcomes(17))
     screen('a-partial','a',19,[...Array(19).fill(true),null])
     let result=await screenWalkback(db,'runs/c')
-    assert.deepEqual(result.points.map(p=>p.id),['b','a','final'])
+    assert.deepEqual(result.points.map(p=>p.id),['a','b','later'])
     assert.deepEqual(result.points.map(p=>p.steps_back),[2,1,0])
     assert.deepEqual(result.points.map(p=>p.position),[0,1,2])
-    assert.deepEqual(result.points.map(p=>p.status),['UNSCREENED','UNFINISHED','FAIL'])
-    assert.equal(result.count,3); assert.equal(result.max_length,13); assert.equal(result.final_length,1)
-    assert.equal(result.accepted_id,null); assert.equal(result.next_id,'a')
-    assert.equal(result.points[0].bits,6); assert.equal(result.points[1].bits,null)
+    assert.deepEqual(result.points.map(p=>p.status),['UNFINISHED','UNSCREENED','UNSCREENED'])
+    assert.equal(result.count,3); assert.equal(result.max_length,20); assert.equal(result.final_length,20)
+    assert.equal(result.accepted_id,null); assert.equal(result.next_id,'later')
+    assert.equal(result.points[0].bits,null); assert.equal(result.points[1].bits,6)
     screen('b-pass','b',18,outcomes(18))
     result=await screenWalkback(db,'runs/c')
     assert.equal(result.accepted_id,'b')
-    assert.equal(result.points.find(p=>p.id===result.accepted_id).steps_back,2)
+    assert.equal(result.points.find(p=>p.id===result.accepted_id).steps_back,1)
     screen('final-pass','final',20,outcomes(20))
     result=await screenWalkback(db,'runs/c')
-    assert.equal(result.accepted_id,'final')
+    assert.equal(result.accepted_id,'b') // a passing off-chain screen is never accepted
+    assert.equal(result.points.some(p=>p.id==='final'),false)
+    screen('later-fail','later',17,outcomes(17))
+    screen('later-pass','later',20,outcomes(20))
+    result=await screenWalkback(db,'runs/c')
+    assert.equal(result.accepted_id,'later')
     assert.equal(result.points.at(-1).screens.length,2)
-    sqlite.exec(views)
-    sqlite.exec('UPDATE settings SET fork_turns=20, window_solo_turns=2')
     const slider=await adviceHistory(db,'runs/c')
     assert.deepEqual(slider.history.map(point=>[point.advice_id,point.turn]),[['a',1],['b',2],['later',8]])
-    assert.equal(slider.screening.accepted.id,'final')
-    assert.equal(slider.screening.accepted.turn,7)
+    assert.equal(slider.screening.accepted.id,'later')
+    assert.equal(slider.screening.accepted.turn,8)
     assert.equal(slider.history[0].screen_status,'UNFINISHED')
     assert.equal(slider.history[1].screens[0].passed,18)
     assert.equal(slider.max_length,20)
     sqlite.exec('DELETE FROM screen_results; DELETE FROM screen_cells;')
-    for (const id of ['a','b','final']) screen(id,id,0,outcomes(0))
+    for (const id of ['a','b','later']) screen(id,id,0,outcomes(0))
     result=await screenWalkback(db,'runs/c')
     assert.equal(result.accepted_id,null); assert.equal(result.next_id,'question')
     assert.equal(result.question,'Original problem')

@@ -1,4 +1,4 @@
-"""List each source run's passing advice IDs in walk-back order, as JSON."""
+"""List each source run's slider-chain advice IDs in walk-back order, as JSON."""
 
 import argparse
 import asyncio
@@ -6,21 +6,27 @@ import json
 from pathlib import Path
 
 from run_database import ExperimentDatabase
-from surprisals_experiment.config import T_SAMPLES
+from surprisals_experiment.config import FORK_TURNS, T_SAMPLES, WINDOW_SOLO_TURNS
 
 RUNS = Path(__file__).resolve().parents[2] / "experiments" / "surprisal" / "runs"
-SQL = (
-    "WITH candidates AS (\n"
-    + Path(__file__).with_name("run_candidates.sql").read_text()
-    + "),\n"
-    + Path(__file__).with_name("passing_advices.sql").read_text()
-)
+SQL = Path(__file__).with_name("run_candidates.sql").read_text()
+for name in ("successful_advice", "advice_improvements"):
+    SQL = SQL.replace(f"-- SHARED_{name.upper()}", Path(__file__).with_name(f"{name}.sql").read_text())
 
 
 async def passing_advices(source: Path) -> list[dict]:
     return await ExperimentDatabase(source.resolve()).query(
-        SQL, run_id=source.name, default_samples=T_SAMPLES
+        SQL, run_id=source.name, default_samples=T_SAMPLES,
+        default_fork_turns=FORK_TURNS, default_solo_turns=WINDOW_SOLO_TURNS,
     )
+
+
+async def advice_chain(source: Path) -> list[dict]:
+    """The slider's distinct running-best points, oldest first."""
+    return [
+        {"hash": Path(row["advice_id"]).name, "turn": row["turn"], "score": row["score"]}
+        for row in reversed(await passing_advices(source))
+    ]
 
 
 async def main():

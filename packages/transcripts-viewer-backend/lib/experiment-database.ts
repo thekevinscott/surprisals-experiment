@@ -8,7 +8,7 @@ import type {TableDef} from 'dirsql'
 
 const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8')
 const indexes = await readFile(new URL('./indexes.sql', import.meta.url), 'utf8')
-const views = await readFile(new URL('./views.sql', import.meta.url), 'utf8')
+import {views} from './views.js'
 type Parameters = SQLInputValue[] | Record<string, SQLInputValue>
 
 export async function databasePath(root: string): Promise<string> {

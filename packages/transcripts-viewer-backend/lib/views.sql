@@ -9,20 +9,7 @@ DROP VIEW IF EXISTS successful_advice;
 
 -- A scored turn qualifies only when all configured samples have passing results.
 CREATE VIEW successful_advice AS
-SELECT turns.id AS turn_id, turns.fork_id, advices.score, advices.content
-FROM turns
-JOIN forks ON forks.id = turns.fork_id
-JOIN windows ON windows.id = forks.window_id
-JOIN settings ON settings.run_id = windows.run_id
-JOIN turn_advice ON turn_advice.turn_id = turns.id
-JOIN advices ON advices.id = turn_advice.advice_id
-WHERE advices.score IS NOT NULL AND settings.t_samples > 0
-  AND (SELECT COUNT(*) FROM ts WHERE turn_id = turns.id) = settings.t_samples
-  AND NOT EXISTS (
-    SELECT 1 FROM ts WHERE turn_id = turns.id
-      AND (NOT EXISTS (SELECT 1 FROM test_results WHERE t_id = ts.id)
-        OR EXISTS (SELECT 1 FROM test_results WHERE t_id = ts.id AND passed = 0))
-  );
+-- SHARED_SUCCESSFUL_ADVICE;
 
 -- Check candidates in score order, stopping at the first successful turn.
 CREATE VIEW fork_best_advice AS
@@ -184,33 +171,7 @@ WHERE rank = 1;
 
 -- One-based sequential turns; only strict improvements from qualifying advice.
 CREATE VIEW advice_improvements AS
-WITH ranked_turns AS (
-  SELECT
-    windows.run_id,
-    windows.position * (settings.fork_turns + settings.window_solo_turns) + turns.position + 1 AS turn,
-    successful_advice.score AS best_advice,
-    turn_advice.advice_id,
-    ROW_NUMBER() OVER (
-      PARTITION BY windows.run_id, windows.position, turns.position
-      ORDER BY successful_advice.score, turns.id
-    ) AS rank
-  FROM windows
-  JOIN settings ON settings.run_id = windows.run_id
-  JOIN forks ON forks.window_id = windows.id
-  JOIN turns ON turns.fork_id = forks.id
-  JOIN successful_advice ON successful_advice.turn_id = turns.id
-  JOIN turn_advice ON turn_advice.turn_id = turns.id
-), progress AS (
-  SELECT run_id, turn, best_advice, advice_id,
-    MIN(best_advice) OVER (
-      PARTITION BY run_id ORDER BY turn ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-    ) AS previous_best
-  FROM ranked_turns
-  WHERE rank = 1
-)
-SELECT run_id, turn, best_advice, advice_id
-FROM progress
-WHERE previous_best IS NULL OR best_advice < previous_best;
+-- SHARED_ADVICE_IMPROVEMENTS;
 
 -- Completed graph samples include exhausted timeout retries; passing still requires all configured samples.
 DROP VIEW IF EXISTS graph_turn_scores;

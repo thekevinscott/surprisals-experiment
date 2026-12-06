@@ -1,7 +1,6 @@
 import {readFile} from 'node:fs/promises'
 const sql = await readFile(new URL('./query.sql', import.meta.url), 'utf8')
-const passingSql = await readFile(new URL('../../../../../scripts/post-check/passing_advices.sql', import.meta.url), 'utf8')
-export const walkbackSql = (await readFile(new URL('./walkback.sql', import.meta.url), 'utf8')).replace('-- SHARED_PASSING_ADVICES', passingSql)
+export const walkbackSql = await readFile(new URL('./walkback.sql', import.meta.url), 'utf8')
 const sampleSql = await readFile(new URL('./sample.sql', import.meta.url), 'utf8')
 export async function screen(db) {
   const [row] = await db.query(sql)

@@ -1,19 +1,7 @@
-WITH candidates AS (
-  SELECT windows.run_id, turn_advice.advice_id, turns.id AS turn_id, advices.score,
-    windows.position AS window, turns.position AS turn, forks.position AS fork,
-    count(ts.id) AS samples, settings.t_samples AS required_samples,
-    min((SELECT min(passed) FROM test_results WHERE t_id = ts.id)) AS passed
-  FROM windows JOIN forks ON forks.window_id = windows.id
-  JOIN turns ON turns.fork_id = forks.id
-  JOIN turn_advice ON turn_advice.turn_id = turns.id
-  JOIN advices ON advices.id = turn_advice.advice_id
-  JOIN settings ON settings.run_id = windows.run_id
-  JOIN ts ON ts.turn_id = turns.id
-  WHERE windows.run_id = :run AND EXISTS (SELECT 1 FROM test_results WHERE t_id = ts.id)
-  GROUP BY turns.id
-), chain AS MATERIALIZED (
-  WITH
-  -- SHARED_PASSING_ADVICES
+WITH chain AS MATERIALIZED (
+  SELECT history.run_id, history.advice_id, history.turn,
+    row_number() OVER (ORDER BY history.turn DESC) - 1 AS walkback_position
+  FROM advice_improvements AS history WHERE history.run_id = :run
 ), screens AS MATERIALIZED (
   SELECT screen_cells.id, results.advice_id, results.passed,
     CASE WHEN json_array_length(results.all_passed) != 20 OR EXISTS (
@@ -24,7 +12,7 @@ WITH candidates AS (
   WHERE screen_cells.run_id = :run
 ), points AS MATERIALIZED (
   SELECT chain.advice_id AS id, chain.walkback_position AS steps_back,
-    chain.window * (settings.fork_turns + settings.window_solo_turns) + chain.turn + 1 AS turn,
+    chain.turn,
     count(*) OVER () - 1 - walkback_position AS position,
     advices.content, length(advices.content) AS length,
     CASE WHEN advices.tokens IS NOT NULL THEN advices.score END AS bits,
@@ -34,7 +22,6 @@ WITH candidates AS (
     (SELECT json_group_array(json_object('id', id, 'status', status, 'passed', passed) ORDER BY id)
       FROM screens WHERE screens.advice_id = chain.advice_id) AS screens
   FROM chain JOIN advices ON advices.id = chain.advice_id
-  JOIN settings ON settings.run_id = chain.run_id
 ), choices AS (
   SELECT
     (SELECT id FROM points WHERE EXISTS (

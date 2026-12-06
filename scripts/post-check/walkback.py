@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import post_check
-from list_passing_advices import passing_advices
+from list_passing_advices import advice_chain
 from run_database import ExperimentDatabase, QuestionDatabase
 from surprisals_experiment.sdk.utils.write import write
 
@@ -39,8 +39,11 @@ async def walk_back(source_run: str, output: Path) -> int:
     config = post_check.load_config(source_run)
     problem = QuestionDatabase(config.problem_dir)
     database = ExperimentDatabase(config.output)
-    candidates = [row["advice_id"] for row in await passing_advices(config.output)]
+    chain = await advice_chain(config.output)
+    write(output / "chain.json", json.dumps(chain, indent=2) + "\n")
+    candidates = [f"advices/{point['hash']}" for point in reversed(chain)]
     summary = {"source_run": source_run, "accepted": None, "steps_back": 0, "history": []}
+    write(output / "summary.json", json.dumps(summary, indent=2) + "\n")
 
     for steps_back, advice_id in enumerate([*candidates, "question"]):
         print(f"screening {advice_id} (steps back: {steps_back})", flush=True)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {readFile} from 'node:fs/promises'
 const sql = await readFile(new URL('./chain.sql', import.meta.url), 'utf8')
-const views = await readFile(new URL('../../../lib/views.sql', import.meta.url), 'utf8')
+import {views} from '../../../lib/views.js'
 test('chain entries use existing improvements rule; reruns exclude entry and weight advice equally', () => {
   const db = new DatabaseSync(':memory:')
   try {

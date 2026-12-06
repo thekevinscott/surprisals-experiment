@@ -90,10 +90,36 @@ async def test_failed_final_steps_back_and_publishes_each_candidate(loop):
     assert code == 0 and summary["accepted"] == "advices/earlier" and summary["steps_back"] == 1
     assert [entry["advice"] for entry in summary["history"]] == ["advices/final", "advices/earlier"]
     assert [entry["passed"] for entry in summary["history"]] == [17, 20]
-    assert [len(saved["history"]) for saved in loop.summaries] == [1, 2]
-    assert [saved["accepted"] for saved in loop.summaries] == [None, "advices/earlier"]
+    assert [len(saved["history"]) for saved in loop.summaries] == [0, 1, 2]
+    assert [saved["accepted"] for saved in loop.summaries] == [None, None, "advices/earlier"]
     assert len(loop.world.calls) == 40
     assert {text for text, _, _ in loop.world.calls} == {"final advice\r\n", "earlier advice\r\n"}
+
+
+async def test_chain_is_saved_before_screening_and_stale_summary_rebuilt(loop, monkeypatch):
+    write_json(loop.output / "summary.json", {
+        "source_run": "source", "accepted": "advices/later", "steps_back": 0,
+        "history": [{"advice": "advices/later"}],
+    })
+    old = sample_dir(loop, "later", 0) / "tests.json"
+    write_json(old, suite_result(True))
+    old_bytes = old.read_bytes()
+    generate = post_check.prompt_t
+
+    async def check_chain(*args, **kwargs):
+        assert json.loads((loop.output / "chain.json").read_text()) == [
+            {"hash": "earlier", "turn": 1, "score": 10},
+            {"hash": "final", "turn": 5, "score": 5},
+        ]
+        assert json.loads((loop.output / "summary.json").read_text())["accepted"] is None
+        return await generate(*args, **kwargs)
+
+    monkeypatch.setattr(post_check, "prompt_t", check_chain)
+    code, summary = await loop.invoke()
+    assert code == 0 and summary["accepted"] == "advices/final"
+    assert [entry["advice"] for entry in summary["history"]] == ["advices/final"]
+    assert old.read_bytes() == old_bytes
+    assert len(loop.world.calls) == 20
 
 
 async def test_existing_twenty_screen_samples_are_reused_without_writes(loop):

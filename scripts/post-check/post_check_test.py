@@ -195,7 +195,7 @@ async def test_question_default_and_fresh_fifty_sample_folder_for_both_efforts(w
     assert len(world.calls) == 100
 
 
-async def test_helper_matches_final_selector_and_walks_earlier_distinct_passing_advices(world):
+async def test_helper_follows_only_strict_running_best_points(world):
     assert [row["advice_id"] for row in await list_passing_advices.passing_advices(world.source)] == [
         "advices/final", "advices/earlier",
     ]
@@ -209,15 +209,39 @@ async def test_helper_matches_final_selector_and_walks_earlier_distinct_passing_
     before = {path: path.read_bytes() for path in world.source.rglob("*") if path.is_file()}
     rows = await list_passing_advices.passing_advices(world.source)
     assert [row["advice_id"] for row in rows] == [
-        "advices/global-final", "advices/twelfth", "advices/tie-one", "advices/tie-zero",
-        "advices/later", "advices/final", "advices/earlier",
+        "advices/global-final", "advices/final", "advices/earlier",
     ]
     assert [row["walkback_position"] for row in rows] == list(range(len(rows)))
+    assert await list_passing_advices.advice_chain(world.source) == [
+        {"hash": "earlier", "turn": 1, "score": 10},
+        {"hash": "final", "turn": 5, "score": 5},
+        {"hash": "global-final", "turn": 203, "score": 2},
+    ]
     database = ExperimentDatabase(world.source)
     result, _ = await post_check.read_progress(SimpleNamespace(config=world.config, database=database))
     final, = await database.query(post_check.FINAL_ADVICE, turn_id=result["turn_id"])
     assert final["id"] == rows[0]["advice_id"] and result["turn_id"] == rows[0]["turn_id"]
     assert {path: path.read_bytes() for path in world.source.rglob("*") if path.is_file()} == before
+
+
+async def test_chain_uses_slider_same_turn_winner_and_rejects_extra_untested_slot(world):
+    add_turn(world.source, 0, 0, 1, "same-turn-loser", 11)
+    add_turn(world.source, 0, 0, 2, "same-turn-winner", 9)
+    add_turn(world.source, 0, 0, 3, "same-turn-tie", 9)
+    add_turn(world.source, 1, 0, 0, "extra-slot", 1)
+    write_json(world.source / "windows/1/forks/0/turns/0/ts/5/attempts/0/generation.json", {"exit_code": 0})
+    add_turn(world.source, 1, 1, 0, "equal-to-final", 5)
+    assert await list_passing_advices.advice_chain(world.source) == [
+        {"hash": "same-turn-winner", "turn": 1, "score": 9},
+        {"hash": "final", "turn": 5, "score": 5},
+    ]
+
+
+async def test_chain_matches_viewer_json_score_rendering(world):
+    write_json(world.source / "advices/earlier/advice.json", {"score": 65.62852833454119})
+    assert (await list_passing_advices.advice_chain(world.source))[0] == {
+        "hash": "earlier", "turn": 1, "score": 65.6285283345412,
+    }
 
 
 async def test_helper_json_includes_empty_runs_and_uses_original_sample_count(world, monkeypatch, capsys):
