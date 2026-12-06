@@ -32,6 +32,8 @@ async def main() -> int:
     parser.add_argument("--source-run", required=True, help="Run folder name under experiments/surprisal/runs")
     parser.add_argument("--effort", required=True, choices=("off", "medium"), help="T thinking level")
     parser.add_argument("--input", choices=("advice", "question"), default="advice", help="Text given to T")
+    parser.add_argument("--samples", type=int, help="Number of T samples (defaults to the source run's t_samples)")
+    parser.add_argument("--folder", default="post-check", help="Advice sample folder")
     parser.add_argument("--output", type=Path, required=True, help="Directory for summary.json")
     args = parser.parse_args()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
@@ -44,6 +46,7 @@ async def main() -> int:
         "problem_dir": ROOT / Path(settings["problem_dir"]).relative_to(REMOTE_ROOT),
         "output": source_run,
     })
+    t_samples = config.t_samples if args.samples is None else args.samples
     problem = QuestionDatabase(config.problem_dir)
     if args.input == "question":
         text = await problem.question
@@ -57,7 +60,7 @@ async def main() -> int:
             return 0
         advice, = await database.query(FINAL_ADVICE, turn_id=result["turn_id"])
         text = advice["text"]
-        ts = config.output / advice["id"] / "post-check" / args.effort / "ts"
+        ts = config.output / advice["id"] / args.folder / args.effort / "ts"
         input_summary = {"advice": advice["id"]}
 
     def final_attempt(sample: int) -> Path | None:
@@ -121,7 +124,7 @@ async def main() -> int:
             infrastructure_failures.add(sample)
             print(f"sample {sample} failed:\n{traceback.format_exc()}", flush=True)
 
-    await asyncio.gather(*map(run_sample, range(config.t_samples)))
+    await asyncio.gather(*map(run_sample, range(t_samples)))
 
     def all_passed(sample: int) -> bool | None:
         if sample in infrastructure_failures:
@@ -129,7 +132,7 @@ async def main() -> int:
         tests = final_attempt(sample) / "tests.json"
         return tests.exists() and json.loads(tests.read_text())["all_passed"]
 
-    samples = [all_passed(sample) for sample in range(config.t_samples)]
+    samples = [all_passed(sample) for sample in range(t_samples)]
     summary = {
         "source_run": args.source_run,
         **input_summary,
