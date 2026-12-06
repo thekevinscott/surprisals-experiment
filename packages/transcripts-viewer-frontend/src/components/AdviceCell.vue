@@ -8,7 +8,7 @@ import TokenText from './TokenText.vue'
 import Dialog from 'primevue/dialog'
 import AdviceScrubber from './AdviceScrubber.vue'
 import {queryJson} from '../utils/query-json.js'
-const props = defineProps({sharedHeight:Number, hidePopout:Boolean, initialHistory:Array, initialMaxLength:Number, initialScreening:Object, initialSelected:{type:Number,default:0}, runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array, transcripts:Array, turnId:String, samples:Array})
+const props = defineProps({staticGraph:Boolean, acceptedIds:Array, sharedHeight:Number, hidePopout:Boolean, initialHistory:Array, initialMaxLength:Number, initialScreening:Object, initialSelected:{type:Number,default:0}, runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array, transcripts:Array, turnId:String, samples:Array})
 const emit = defineEmits(['height'])
 const bodyHeight = computed(() => Math.max(tallest.value ?? 0, props.sharedHeight ?? 0) || null)
 const cellElement = ref(null), maxLength = ref(props.initialMaxLength ?? 0), screening = ref(props.initialScreening ?? null)
@@ -56,7 +56,8 @@ const current = computed(() => history.value === null
   ? {best_advice:props.score, content:props.content, tokens:props.tokens, transcripts:props.transcripts, turn_id:props.turnId, samples:props.samples, turn:props.turn + 1}
   : history.value[selected.value])
 const currentTranscript = computed(() => current.value?.transcripts?.at(-1))
-const accepted = computed(() => screening.value?.accepted)
+const accepted = computed(() => props.staticGraph ? null : screening.value?.accepted)
+const isAccepted = point => props.staticGraph ? props.acceptedIds?.includes(point.advice_id) : point.advice_id === accepted.value?.id
 const acceptedInHistory = computed(() => history.value?.some(point => point.advice_id === accepted.value?.id))
 const x = turn => 20 + (turn - 1) / Math.max(1, props.totalTurns - 1) * 272
 const y = length => 62 - length / Math.max(1, maxLength.value) * 42
@@ -67,7 +68,7 @@ const trajectory = computed(() => {
   return {points, path:`${path} H${x(props.totalTurns)}`}
 })
 const screenLabel = (point, status = false) => [...new Set((point.screens ?? []).map(screen => `${status ? screen.status + ' ' : ''}${screen.passed}/20`))].join(' · ')
-const resultLabel = point => screenLabel(point, true)
+const resultLabel = point => screenLabel(point, !props.staticGraph)
 const pointLabel = point => `Turn ${point.turn} · ${point.length} chars${resultLabel(point) ? ' · ' + resultLabel(point) : ''}`
 // These measurements only stabilize presentation; improvement selection is computed in SQL.
 watch([contentElement, measurement], ([content, entries], _, cleanup) => {
@@ -84,40 +85,44 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
 }, {flush:'post'})
 </script>
 <template>
-  <div ref="cellElement" class="advice-cell" :data-run="runId" :class="{'advice-modal':hidePopout}">
+  <div ref="cellElement" class="advice-cell" :data-run="runId" :class="{'advice-modal':hidePopout, 'static-graph':staticGraph}">
     <section class="trajectory-row">
       <div class="trajectory-header">
-        <button class="trajectory-toggle" :aria-expanded="trajectoryOpen" @click="trajectoryOpen = !trajectoryOpen; hoveredPoint = null; if (trajectoryOpen) activate(true)">{{ trajectoryOpen ? '▾' : '▸' }} Graph</button>
+        <span v-if="staticGraph">Advice history</span>
+        <button v-else class="trajectory-toggle" :aria-expanded="trajectoryOpen" @click="trajectoryOpen = !trajectoryOpen; hoveredPoint = null; if (trajectoryOpen) activate(true)">{{ trajectoryOpen ? '▾' : '▸' }} Graph</button>
         <span v-if="hoveredPoint != null" role="tooltip">{{ pointLabel(history[hoveredPoint]) }}</span>
       </div>
       <p v-if="history === null" class="screen-note">Loading advice history…</p>
       <div v-else v-show="trajectoryOpen" class="trajectory-plot">
         <svg class="trajectory" viewBox="0 0 300 90" preserveAspectRatio="none" role="group" :aria-label="`${label}: best passing advice length by turn`">
-          <title>The slider's best passing advice over turns 1–{{ totalTurns }}. Select a point to inspect its advice.</title>
+          <title v-if="staticGraph">Best passing advice over turns 1–{{ totalTurns }}.</title>
+          <title v-else>The slider's best passing advice over turns 1–{{ totalTurns }}. Select a point to inspect its advice.</title>
           <text x="2" y="10">Chars</text><text x="2" y="20">{{ maxLength }}</text><text x="2" y="65">0</text>
           <path v-if="trajectory" :d="trajectory.path" fill="none" stroke="var(--viewer-link)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
           <text x="20" y="84">Turn 1</text><text x="292" y="84" text-anchor="end">Turn {{ totalTurns }}</text>
         </svg>
-        <button v-for="(point, i) in trajectory?.points ?? []" :key="i" class="trajectory-point"
-          :class="[history[i].screen_status?.toLowerCase(), {accepted:history[i].advice_id === accepted?.id}]"
+        <component :is="staticGraph ? 'span' : 'button'" v-for="(point, i) in trajectory?.points ?? []" :key="i" class="trajectory-point"
+          :class="[history[i].screen_status?.toLowerCase(), {accepted:isAccepted(history[i])}]"
           :data-advice="history[i].advice_id" :data-turn="history[i].turn"
           :style="{left:`${point.x / 3}%`, top:`${point.y / 90 * 100}%`}" :aria-label="pointLabel(history[i])"
-          :title="`${pointLabel(history[i])}\n${history[i].content}`" :aria-pressed="i === selected"
-          @mouseenter="hoveredPoint = i" @mouseleave="hoveredPoint = null" @focus="hoveredPoint = i" @blur="hoveredPoint = null" @click="selected = i">
+          :title="`${pointLabel(history[i])}\n${history[i].content}`" :aria-pressed="staticGraph ? undefined : i === selected"
+          @mouseenter="hoveredPoint = i" @mouseleave="hoveredPoint = null" @focus="hoveredPoint = i" @blur="hoveredPoint = null" @click="!staticGraph && (selected = i)">
           <span class="trajectory-marker"></span>
           <span v-if="history[i].screens?.length" class="screen-label">{{ screenLabel(history[i]) }}</span>
-          <span v-if="history[i].advice_id === accepted?.id" class="accepted-label">Accepted</span>
-        </button>
+          <span v-if="isAccepted(history[i])" class="accepted-label">Accepted</span>
+        </component>
         <span v-if="accepted && !acceptedInHistory" class="accepted-outside" :style="{left:`${x(accepted.turn) / 3}%`, top:`${y(accepted.length) / 90 * 100}%`}" :title="`Accepted at turn ${accepted.turn}: ${accepted.length} chars\n${accepted.content}`">◆ Accepted</span>
       </div>
+      <template v-if="!staticGraph">
       <p v-if="accepted" class="accepted-summary">Accepted = {{ accepted.steps_back }} {{ accepted.steps_back === 1 ? 'step' : 'steps' }} back from the final · {{ accepted.length }} chars vs final’s {{ screening.final_length }}.<span v-if="!acceptedInHistory"> Separate marker: accepted advice is outside the best-so-far line.</span></p>
       <p v-else-if="screening?.accepted_id === 'question'" class="accepted-summary">Accepted = original question (floor), after {{ screening.count }} advices.</p>
       <p v-else-if="screening?.next_id === null && screening.question_screens?.length" class="screen-note">No advice accepted. Original question screen failed.</p>
       <p v-else class="screen-note">Not yet accepted.<template v-if="screening?.next"> Next to screen = {{ screening.next.steps_back === 0 ? 'final advice' : `advice ${screening.next.steps_back} ${screening.next.steps_back === 1 ? 'step' : 'steps'} back from the final` }}.</template><template v-else-if="screening?.next_id === 'question'"> Next to screen = original question.</template></p>
       <details v-if="accepted" class="accepted-text"><summary>Accepted advice</summary><pre>{{ accepted.content }}</pre></details>
       <details v-if="screening?.question" class="accepted-text"><summary>Original question · floor</summary><p v-for="screen in screening.question_screens" :key="screen.id">{{ screen.status }} {{ screen.passed }}/20</p><pre>{{ screening.question }}</pre></details>
+      </template>
     </section>
-    <div class="advice-main">
+    <div v-if="!staticGraph" class="advice-main">
       <div class="advice-details">
         <div class="advice-heading"><strong>{{ error ? '—' : current?.best_advice?.toLocaleString(undefined, {maximumFractionDigits:1}) ?? '—' }}</strong><span class="advice-heading-end"><RunTranscriptButton v-for="item in hidePopout ? [] : current?.transcripts ?? []" :key="item.window" :transcript-id="item.transcript_id" :position="item.position" :window="item.window" :title="`Window ${item.window} · U transcript`" /><Button v-if="current?.turn_id" class="icon-button" text size="small" title="T solutions" aria-label="T solutions" @click.stop="solutionsOpen = true">&lt;/&gt;</Button><button v-if="!hidePopout" class="popout-button" title="Pop out" aria-label="Pop out" @click.stop="openPopout">⤢</button></span></div>
         <AdviceSolutions v-if="solutionsOpen" :key="current.turn_id" :samples="current.samples" @close="solutionsOpen = false" />
@@ -132,11 +137,11 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
         <p v-else>Transcript position is not available for this turn.</p>
       </div>
     </div>
-    <div class="advice-slider-row">
+    <div v-if="!staticGraph" class="advice-slider-row">
       <AdviceScrubber v-model="selected" :turns="history?.map(point => point.turn) ?? [turn + 1]" :loaded="history !== null" :label="label" @activate="activate" />
       <small class="advice-source">Turn {{ current?.turn }}</small>
     </div>
-    <Dialog v-model:visible="popoutOpen" modal dismissable-mask header="Advice" :style="{width:'90vw', height:'90vh'}" :pt="{content:{style:{display:'flex', flex:'1', minHeight:'0', overflow:'hidden'}}}"><AdviceCell v-if="popoutOpen" v-bind="props" hide-popout :shared-height="undefined" :initial-history="history" :initial-max-length="maxLength" :initial-screening="screening" :initial-selected="selected" /></Dialog>
+    <Dialog v-if="!staticGraph" v-model:visible="popoutOpen" modal dismissable-mask header="Advice" :style="{width:'90vw', height:'90vh'}" :pt="{content:{style:{display:'flex', flex:'1', minHeight:'0', overflow:'hidden'}}}"><AdviceCell v-if="popoutOpen" v-bind="props" hide-popout :shared-height="undefined" :initial-history="history" :initial-max-length="maxLength" :initial-screening="screening" :initial-selected="selected" /></Dialog>
   </div>
 </template>
 <style scoped>
@@ -168,6 +173,7 @@ watch([contentElement, measurement], ([content, entries], _, cleanup) => {
 .advice-body { box-sizing:content-box; transition:height 200ms ease; }
 .advice-content { font-family:ui-monospace, monospace; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
 .advice-measure { position:absolute; width:100%; height:0; overflow:hidden; visibility:hidden; pointer-events:none; z-index:-1; }
+.static-graph .trajectory-point { cursor:default; }
 .trajectory-point.pass, .accepted-summary, .accepted-outside { color:var(--viewer-pass); }
 .trajectory-point.fail { color:var(--viewer-fail); }
 .trajectory-point.unfinished { color:light-dark(#ac6500, #f4bd63); }

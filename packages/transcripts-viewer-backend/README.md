@@ -53,3 +53,8 @@ results, with source ids `walkback/runs/<cell>#history/<index>`. Their original
 advice, passed count and outcome array supply chart annotations; the fixed
 medium effort follows the loop contract. Existing screen retries remain visible.
 No walk-back runs or provider requests are started by the viewer or refresh.
+
+Walk-back summary files are also preserved literally in the existing raw-file
+tables. SQL reads their recorded accepted advice, steps_back, and history scores
+for the screen page; it does not infer the ended-on advice. Summary documents
+are excluded from transcript navigation and the transcript endpoint.

@@ -90,3 +90,8 @@ inspect that advice. Recorded screens add k/20 labels; accepted advice is marked
 with its walk-back distance. The graph loads when its cell enters the viewport
 and renders even before screens exist. Screen and walk-back completions appear
 after the documented snapshot refresh/restart.
+
+On the screen study page, the graph is static and has no slider or controls.
+The text, k/20 score, and steps back come from the recorded walk-back summary.
+Until that summary records acceptance, only its screens so far are shown,
+final first. The Advice page retains its interactive slider and controls.

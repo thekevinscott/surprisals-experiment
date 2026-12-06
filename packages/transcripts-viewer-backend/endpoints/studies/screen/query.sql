@@ -1,5 +1,36 @@
-WITH cells AS (
-  SELECT screen_cells.run_id, screen_cells.id,
+WITH documents AS MATERIALIZED (
+  SELECT transcript_id AS id,
+    group_concat(json_extract(content, '$'), char(10) ORDER BY position) AS content
+  FROM transcript_rows WHERE transcript_id GLOB 'walkback/runs/*/summary.json'
+  GROUP BY transcript_id
+), summaries AS (
+  SELECT id, content, 'runs/' || json_extract(content, '$.source_run') AS run_id,
+    json_extract(content, '$.accepted') AS accepted,
+    json_extract(content, '$.steps_back') AS steps_back
+  FROM documents
+), walkbacks AS MATERIALIZED (
+  SELECT summaries.run_id, summaries.id,
+    json_object('id', summaries.id,
+      'accepted', CASE WHEN summaries.accepted IS NOT NULL THEN json_object(
+        'advice_id', CASE WHEN summaries.accepted = 'question' THEN 'question' ELSE summaries.run_id || '/' || summaries.accepted END,
+        'content', CASE WHEN summaries.accepted = 'question' THEN problems."question.txt" ELSE accepted_advice.content END,
+        'steps_back', summaries.steps_back,
+        'passed', (SELECT json_extract(value, '$.passed') FROM json_each(summaries.content, '$.history')
+          WHERE json_extract(value, '$.advice') = summaries.accepted)) END,
+      'history', json((SELECT json_group_array(json_object(
+        'advice_id', CASE WHEN json_extract(step.value, '$.advice') = 'question' THEN 'question'
+          ELSE summaries.run_id || '/' || json_extract(step.value, '$.advice') END,
+        'passed', json_extract(step.value, '$.passed'),
+        'content', CASE WHEN json_extract(step.value, '$.advice') = 'question' THEN problems."question.txt" ELSE advice.content END
+      ) ORDER BY step.key)
+        FROM json_each(summaries.content, '$.history') AS step
+        LEFT JOIN advices AS advice ON advice.id = summaries.run_id || '/' || json_extract(step.value, '$.advice')))
+    ) AS value
+  FROM summaries JOIN params ON params.run_id = summaries.run_id
+  LEFT JOIN problems ON problems.id = params.problem_id
+  LEFT JOIN advices AS accepted_advice ON accepted_advice.id = summaries.run_id || '/' || summaries.accepted
+), cells AS (
+  SELECT screen_cells.run_id, screen_cells.id, advices.score,
     json_object('id', screen_cells.id, 'advice_id', results.advice_id,
       'is_question', results.cell_id IS NOT NULL AND results.advice_id IS NULL,
       'effort', screen_cells.effort,
@@ -20,8 +51,12 @@ WITH cells AS (
   LEFT JOIN problems ON problems.id = params.problem_id
 ), run_rows AS (
   SELECT params.problem_id, params."cap-strategy" AS arm,
-    json_object('id', params.run_id, 'arm', params."cap-strategy", 'total_turns', COALESCE(run_turn_counts.total_turns, 0), 'cells', json(COALESCE((
-      SELECT json_group_array(json(value) ORDER BY id) FROM cells WHERE cells.run_id = params.run_id
+    json_object('id', params.run_id, 'arm', params."cap-strategy", 'total_turns', COALESCE(run_turn_counts.total_turns, 0),
+      'walkbacks', json((SELECT json_group_array(json(value) ORDER BY id) FROM walkbacks WHERE walkbacks.run_id = params.run_id)),
+      'accepted_ids', json((SELECT json_group_array(json_extract(value, '$.accepted.advice_id')) FROM walkbacks
+        WHERE walkbacks.run_id = params.run_id AND json_type(value, '$.accepted') = 'object')),
+      'cells', json(COALESCE((
+      SELECT json_group_array(json(value) ORDER BY score ASC NULLS LAST, id) FROM cells WHERE cells.run_id = params.run_id
     ), '[]'))) AS value
   FROM params
   LEFT JOIN run_turn_counts ON run_turn_counts.run_id = params.run_id

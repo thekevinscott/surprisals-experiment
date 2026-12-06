@@ -102,10 +102,11 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     assert.equal((await screen(db)).problems[0].surprisal[0].cells.find(c=>c.id==='screen/runs/running').status,'PASS')
     assert.equal((await getTranscript(db,id,0,99)).total,1)
     assert.equal((await getTranscript(db,'original',0,0)).total,1)
-    await file('walkback/runs/walked/summary.json',{source_run:'c',accepted:'advices/earlier',steps_back:1,history:[
+    const originalSummary=JSON.stringify({source_run:'c',accepted:'advices/earlier',steps_back:1,history:[
       {advice:'advices/final',chars:7,passed:17,all_passed:failed},
       {advice:'advices/earlier',chars:14,passed:20,all_passed:full},
-    ]})
+    ]},null,2)+'\n\n'
+    await file('walkback/runs/walked/summary.json',originalSummary)
     await file('walkback/runs/floor/summary.json',{source_run:'s',accepted:'question',steps_back:1,history:[
       {advice:'advices/final',chars:15,passed:17,all_passed:failed},
       {advice:'question',chars:17,passed:20,all_passed:full},
@@ -115,6 +116,15 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     await execute(process.execPath,[refresh.pathname,root,refreshed,walked])
     sqlite=new DatabaseSync(walked)
     const history=(await screen(db)).problems[0]
+    const recorded=history.characters[0].walkbacks[0]
+    assert.deepEqual(recorded.accepted,{advice_id:'runs/c/advices/earlier',content:'earlier advice',steps_back:1,passed:20})
+    assert.deepEqual(recorded.history.map(step=>[step.advice_id,step.passed]),[['runs/c/advices/final',17],['runs/c/advices/earlier',20]])
+    assert.deepEqual(history.characters[0].accepted_ids,['runs/c/advices/earlier'])
+    const raw=sqlite.prepare("SELECT group_concat(json_extract(content,'$'),char(10) ORDER BY position) AS text FROM transcript_rows WHERE transcript_id='walkback/runs/walked/summary.json'").get().text
+    assert.equal(raw,originalSummary)
+    assert.equal(await getTranscript(db,'walkback/runs/walked/summary.json',0,99),undefined)
+    assert.equal(history.surprisal[0].walkbacks[0].accepted.advice_id,'question')
+    assert.equal(history.surprisal[0].walkbacks[0].accepted.content,'Original question')
     const earlier=history.characters[0].cells.find(c=>c.id==='walkback/runs/walked#history/1')
     assert.equal(earlier.advice_id,'runs/c/advices/earlier'); assert.equal(earlier.status,'PASS'); assert.equal(earlier.content,'earlier advice')
     const question=history.surprisal[0].cells.find(c=>c.id==='walkback/runs/floor#history/1')

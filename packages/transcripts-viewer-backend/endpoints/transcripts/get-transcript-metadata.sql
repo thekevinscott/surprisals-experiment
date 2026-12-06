@@ -17,5 +17,5 @@ SELECT transcripts.id, COUNT(transcript_rows.position) AS total,
     ORDER BY transcript_rows.position) FILTER (WHERE transcript_rows.position IS NOT NULL) AS has_reasoning
 FROM transcripts
 LEFT JOIN transcript_rows ON transcript_rows.transcript_id = transcripts.id
-WHERE transcripts.id = ?
+WHERE transcripts.id = ? AND transcripts.id NOT GLOB 'walkback/runs/*/summary.json'
 GROUP BY transcripts.id;

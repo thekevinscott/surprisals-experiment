@@ -48,5 +48,15 @@ export function screenTables(root: string): TableDef[] {
   })
   return [...tables, ...experimentTables(source)
     .filter(table => ['transcripts', 'transcript_rows'].includes(table.name))
-    .map(table => ({...table, glob: `${sample}/transcripts/**/*.jsonl`}))]
+    .map(table => ({...table, glob: `{${sample}/transcripts/**/*.jsonl,walkback/runs/*/summary.json}`,
+      onFile: path => {
+        if (!path.endsWith('/summary.json')) return table.onFile!(path)
+        const id = relative(root, path)
+        if (table.name === 'transcripts') return [{id}]
+        // Store every literal line, including the final newline, as a JSON string.
+        return readFileSync(path, 'utf8').split('\n').map((line, position) => ({
+          transcript_id: id, position, content: JSON.stringify(line),
+        }))
+      },
+    }))]
 }

@@ -11,7 +11,7 @@ test('advice table graph uses the slider turns and lengths with absent, accepted
   const {default:Cell}=await server.ssrLoadModule('/src/components/AdviceCell.vue')
   const history=[{advice_id:'old',turn:1,best_advice:20,length:20,content:'older advice',screens:[],screen_status:'UNSCREENED'},
    {advice_id:'final',turn:70,best_advice:9,length:9,content:'1+~n%⑩ᵈ⁻¹',screens:[],screen_status:'UNSCREENED'}]
-  const render=screening=>renderToString(createSSRApp({render:()=>h(Cell,{initialHistory:history,initialSelected:1,initialMaxLength:20,initialScreening:screening,totalTurns:80,label:'Problem 0002 char advice turn'})}))
+  const render=(screening,extra={})=>renderToString(createSSRApp({render:()=>h(Cell,{initialHistory:history,initialSelected:1,initialMaxLength:20,initialScreening:screening,totalTurns:80,label:'Problem 0002 char advice turn',...extra})}))
   let html=await render({accepted_id:null,count:2,next_id:'final',next:{position:1,steps_back:0}})
   assert.match(html,/best passing advice length by turn/)
   assert.match(html,/data-turn="1"/);assert.match(html,/data-turn="70"/)
@@ -26,7 +26,7 @@ test('advice table graph uses the slider turns and lengths with absent, accepted
   assert.match(html,/Accepted = 1 step back from the final · 20 chars vs final’s 9/)
   assert.match(html,/PASS 18\/20/);assert.match(html,/UNFINISHED 19\/20/)
   assert.doesNotMatch(html,/18\/20 · (PASS )?18\/20/)
-  assert.match(html,/pass accepted trajectory-point/)
+  assert.match(html,/trajectory-point pass accepted/)
   html=await render({accepted_id:'other',accepted:{...accepted,id:'other',turn:20},final_length:9,count:3})
   assert.match(html,/accepted-outside/);assert.match(html,/outside the best-so-far line/)
   html=await render({accepted_id:null,next_id:null,question_screens:[{status:'FAIL',passed:17}]})
@@ -35,5 +35,9 @@ test('advice table graph uses the slider turns and lengths with absent, accepted
   html=await render({accepted_id:null,next_id:'question',question_screens:[{status:'UNFINISHED',passed:17}]})
   assert.match(html,/Not yet accepted/);assert.match(html,/Next to screen = original question/)
   assert.doesNotMatch(html,/question screen failed/)
+  html=await render({accepted_id:'final',accepted:{id:'final'},final_length:9},{staticGraph:true,acceptedIds:['old']})
+  assert.doesNotMatch(html,/<(?:button|input|select|details)\b/)
+  assert.doesNotMatch(html,/Not yet accepted|Next to screen|Accepted =/)
+  assert.match(html,/trajectory-point pass accepted/)
  }finally{await server.close()}
 })
