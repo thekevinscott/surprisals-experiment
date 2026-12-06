@@ -1,4 +1,5 @@
 import {howChainsCompress} from './endpoints/studies/how-chains-compress/index.js'
+import {screen, screenSample} from './endpoints/studies/screen/index.js'
 import {textFeatures} from './endpoints/studies/text-features/index.js'
 import {bitsAgainstCharacters} from './endpoints/studies/bits-against-characters/index.js'
 import {reliabilityAtLength} from './endpoints/studies/reliability-at-length/index.js'
@@ -95,6 +96,10 @@ export function createApi(directory) {
     return problem ?? reply.code(404).send({error:'Problem not found'})
   })
   app.get('/api/studies/how-chains-compress', () => howChainsCompress(db, directory))
+  app.get('/api/studies/screen', () => screen(db))
+  app.get('/api/studies/screen/cells/:cell/samples/:sample', {schema: {params: {
+    type: 'object', required: ['cell', 'sample'], properties: {cell: {type: 'string'}, sample: {type: 'integer', minimum: 0, maximum: 19}},
+  }}}, request => screenSample(db, request.params.cell, request.params.sample))
   app.get('/api/studies/text-features', {schema: {querystring: {type: 'object', properties: {mode: {type: 'string', enum: ['all', 'short', 'finals', 'finals-points'], default: 'all'}}}}}, request => textFeatures(db, directory, request.query.mode))
   app.get('/api/studies/bits-against-characters', () => bitsAgainstCharacters(db))
   app.get('/api/studies/reliability-at-length', {schema: {querystring: {type: 'object', properties: {mode: {type: 'string', enum: ['all', 'chain'], default: 'all'}}}}}, request => reliabilityAtLength(db, request.query.mode))

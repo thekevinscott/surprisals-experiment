@@ -2,6 +2,11 @@
 
 Vue/Vite frontend and Fastify REST API for experiment artifacts. Requires Node22.12+ and pnpm.
 
+The current persisted-snapshot deployment caches successful API responses until
+restart. It does not watch disk, despite the older live-update description below.
+The Phase 1 screen is at `#/studies/screen`; see the [backend refresh instructions](../transcripts-viewer-backend/README.md)
+to include new screen completions without rebuilding the historical experiment data.
+
 ```sh
 cd packages/transcripts-viewer-backend
 pnpm install

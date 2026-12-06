@@ -6,6 +6,8 @@ onMounted(() => {pageReady.value = true})
 <template>
   <section aria-label="Studies">
     <h2>Studies</h2>
+    <a href="#/studies/screen">Phase 1 screen</a>
+    <p>Compare both arms on 20 fresh T samples with medium thinking, with transcripts and test results.</p>
     <a href="#/studies/guess-the-arm">Guess the arm</a>
     <p>Read an advice text and guess which cap produced it.</p>
     <a href="#/studies/reliability-at-length">Reliability at matched length</a>
