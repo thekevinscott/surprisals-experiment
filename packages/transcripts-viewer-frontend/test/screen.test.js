@@ -4,6 +4,9 @@ import {createServer} from 'vite'
 import vue from '@vitejs/plugin-vue'
 import {createSSRApp, h} from 'vue'
 import {renderToString} from 'vue/server-renderer'
+import {readFile} from 'node:fs/promises'
+import * as Vue from 'vue'
+import {parse, compileScript} from 'vue/compiler-sfc'
 
 test('screen rows show recorded ended-on text and score, or final-first recorded history, with no controls or inferred status', async () => {
   const server = await createServer({configFile:false, optimizeDeps:{noDiscovery:true, include:[]}, server:{middlewareMode:true, ws:false}, plugins:[vue()]})
@@ -15,6 +18,7 @@ test('screen rows show recorded ended-on text and score, or final-first recorded
     }]}
     const render=()=>renderToString(createSSRApp({render:()=>h(ScreenRun,{run})}))
     let html=await render()
+    assert.match(html,/id="screen-run-runs\/source"/)
     assert.match(html,/The recorded accepted advice/); assert.match(html,/18\/20/); assert.match(html,/3 steps back/)
     assert.doesNotMatch(html,/<(?:button|input|select|details)\b|Final advice|Earlier advice|Advice history/)
     assert.match(html, /<header[^>]*class="source-header"[\s\S]*18\/20[\s\S]*3 steps back[\s\S]*<\/header>/)
@@ -61,8 +65,55 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
     assert.match(html,/1 unchanged/)
     assert.match(html,/average \+50% \(mean 5 → 9 characters\)/)
     assert.match(html,/average \+20% \(mean 10 → 12 bits\)/)
-    assert.match(html,/0001 · 1 steps back · 7 → 14 characters/)
-    assert.match(html,/0003 · 2 steps back · 10 → 12 bits/)
+    assert.match(html,/0001 · runs\/a · 1 steps back · 7 → 14 characters/)
+    assert.match(html,/0003 · runs\/c · 2 steps back · 10 → 12 bits/)
     assert.doesNotMatch(html,/median|omitted|score-row|<table/)
   } finally {await server.close()}
+})
+
+test('cost dots scroll to their own cell and replay the yellow fade on click, Enter and Space', async () => {
+  const source=await readFile(new URL('../src/studies/screen/WalkbackCostChart.vue',import.meta.url),'utf8')
+  const {descriptor}=parse(source)
+  const compiled=compileScript(descriptor,{id:'dot-jump-test',inlineTemplate:true}).content
+    .replace(/import \{([^}]+)\} from ["']vue["'];?/g,(_,names)=>`const {${names.replace(/\bas\b/g,':')}} = Vue`)
+    .replace('export default','return')
+  const Chart=new Function('Vue',compiled)(Vue)
+  const point={run:'runs/target',problem:'0001',steps_back:1,final:7,accepted:14,percent:100}
+  const render=Chart.setup({data:[{arm:'characters',n:2,unchanged:1,mean_final:5,mean_accepted:8.5,mean_percent:50,
+    points:[point,{...point,run:'runs/unchanged',percent:0}]}]},{expose(){}})
+  const nodes=[]
+  const visit=node=>{
+    if (Array.isArray(node)) return node.forEach(visit)
+    if (!node || typeof node!=='object') return
+    nodes.push(node); visit(node.children)
+  }
+  visit(render({},[]))
+  const dot=nodes.find(node=>node.props?.['data-run']===point.run)
+  const unchanged=nodes.find(node=>node.props?.['data-unchanged']===1)
+  assert.equal(dot.props.role,'button'); assert.equal(dot.props.tabindex,'0')
+  assert.equal(unchanged.props.onClick,undefined); assert.equal(unchanged.props.tabindex,undefined)
+  const scrolls=[],highlights=[]
+  let cancelled=0,animation
+  const cell={scrollIntoView:options=>scrolls.push(options),getAnimations:()=>animation?[animation]:[],
+    animate:(frames,options)=>{highlights.push({frames,options}); animation={cancel:()=>cancelled++}}}
+  const previousDocument=globalThis.document
+  globalThis.document={getElementById:id=>{
+    assert.equal(id,'screen-run-runs/target')
+    return {closest:selector=>{assert.equal(selector,'td'); return cell}}
+  }}
+  try {
+    dot.props.onClick()
+    dot.props.onClick()
+    let prevented=0
+    for (const key of ['Enter',' ']) {
+      for (const handler of dot.props.onKeydown) handler({key,preventDefault(){prevented++}})
+    }
+    assert.equal(prevented,2)
+    assert.deepEqual(scrolls,Array(4).fill({behavior:'smooth',block:'center'}))
+    assert.equal(cancelled,3)
+    assert.deepEqual(highlights,Array(4).fill({frames:[{backgroundColor:'#fef08a'},{backgroundColor:'transparent'}],options:{duration:2000,easing:'ease-out'}}))
+  } finally {
+    if (previousDocument===undefined) delete globalThis.document
+    else globalThis.document=previousDocument
+  }
 })

@@ -3,7 +3,7 @@ import AdviceCell from '../../components/AdviceCell.vue'
 defineProps({run: Object})
 </script>
 <template>
-  <section class="screen-run" :data-run="run.id">
+  <section class="screen-run" :id="`screen-run-${run.id}`" :data-run="run.id">
     <header class="source-header">
       <span class="source-run">{{ run.id }}</span>
       <div class="source-outcomes">

@@ -5,7 +5,14 @@ const unit = arm => arm === 'characters' ? 'characters' : 'bits'
 const x = percent => 300 + percent / 125 * 1050
 const y = index => 110 + index * 170
 const score = value => Number(value.toFixed(1)).toLocaleString()
-const tooltip = (point, arm) => `${point.problem} · ${point.steps_back} steps back · ${score(point.final)} → ${score(point.accepted)} ${unit(arm)}`
+const tooltip = (point, arm) => `${point.problem} · ${point.run} · ${point.steps_back} steps back · ${score(point.final)} → ${score(point.accepted)} ${unit(arm)}`
+const jump = point => {
+  const cell = document.getElementById(`screen-run-${point.run}`)?.closest('td')
+  if (!cell) return
+  cell.scrollIntoView({behavior:'smooth', block:'center'})
+  for (const animation of cell.getAnimations()) animation.cancel()
+  cell.animate([{backgroundColor:'#fef08a'}, {backgroundColor:'transparent'}], {duration:2000, easing:'ease-out'})
+}
 const jitter = run => {
   let hash = 0
   for (const char of run) hash = (hash * 31 + char.charCodeAt(0)) | 0
@@ -16,7 +23,7 @@ const jitter = run => {
   <figure class="walkback-cost-chart" aria-label="Cost of the walk-back: advice score, final vs accepted">
     <h2>Cost of the walk-back: advice score, final vs accepted</h2>
     <div class="plot">
-      <svg viewBox="0 0 1400 440" role="img" aria-label="Percent increase in advice score from final to accepted, by arm">
+      <svg viewBox="0 0 1400 440" role="group" aria-label="Percent increase in advice score from final to accepted, by arm">
         <g v-for="tick in [0,25,50,75,100,125]" :key="tick">
           <line :x1="x(tick)" :x2="x(tick)" y1="0" y2="380" stroke="var(--viewer-border)" />
           <text :x="x(tick)" y="407" text-anchor="middle">{{ tick ? '+' : '' }}{{ tick }}%</text>
@@ -26,9 +33,11 @@ const jitter = run => {
           <text x="65" :y="y(index) - 5" text-anchor="middle">{{ arm.arm === 'characters' ? 'Characters' : 'Surprisal' }}<tspan x="65" dy="24">({{ arm.n }} runs)</tspan></text>
           <text x="274" :y="y(index) + 5" text-anchor="end" class="unchanged-label">{{ arm.unchanged }} unchanged</text>
           <circle :cx="x(0)" :cy="y(index)" :r="Math.sqrt(42 + arm.unchanged * 14) * .8" :fill="colors[arm.arm]" stroke="white" :data-unchanged="arm.unchanged">
-            <title>{{ arm.points.filter(point => point.percent === 0).map(point => tooltip(point, arm.arm)).join('\n') }}</title>
+            <title>{{ arm.unchanged }} unchanged runs</title>
           </circle>
           <circle v-for="point in arm.points.filter(point => point.percent !== 0)" :key="point.run" :data-run="point.run" :data-percent="point.percent"
+            class="jump-dot" role="button" tabindex="0" :aria-label="`Show ${tooltip(point, arm.arm)}`"
+            @click="jump(point)" @keydown.enter.prevent="jump(point)" @keydown.space.prevent="jump(point)"
             :cx="x(point.percent)" :cy="y(index) + jitter(point.run)" r="6" :fill="colors[arm.arm]" stroke="white">
             <title>{{ tooltip(point, arm.arm) }}</title>
           </circle>
@@ -49,4 +58,6 @@ svg text { font:20px sans-serif;fill:var(--viewer-text); }
 svg .average, svg .unchanged-label { font-size:18px; }
 svg .axis-label { font-size:18px; }
 .unchanged-label { fill:var(--viewer-muted); }
+.jump-dot { cursor:pointer; }
+.jump-dot:focus-visible { outline:2px solid var(--viewer-text); outline-offset:3px; }
 </style>
