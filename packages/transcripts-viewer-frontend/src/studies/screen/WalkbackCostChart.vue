@@ -1,4 +1,5 @@
 <script setup>
+import {nextTick, ref} from 'vue'
 defineProps({data: {type: Array, required: true}})
 const colors = {characters:'#3b82f6', surprisal:'#f59e0b'}
 const unit = arm => arm === 'characters' ? 'characters' : 'bits'
@@ -6,8 +7,21 @@ const x = percent => 300 + percent / 125 * 1050
 const y = index => 110 + index * 170
 const score = value => Number(value.toFixed(1)).toLocaleString()
 const tooltip = (point, arm) => `${point.problem} · ${point.run} · ${point.steps_back} steps back · ${score(point.final)} → ${score(point.accepted)} ${unit(arm)}`
+const popup = ref(null)
+const popupElement = ref(null)
+const showPopup = async (event, point, arm) => {
+  const dot = event.currentTarget.getBoundingClientRect()
+  popup.value = {point, arm, left:8, top:8}
+  await nextTick()
+  if (!popupElement.value) return
+  const {width, height} = popupElement.value.getBoundingClientRect()
+  popup.value.left = Math.max(8, Math.min(dot.right + 8, window.innerWidth - width - 8))
+  popup.value.top = Math.max(8, Math.min(dot.bottom + 8, window.innerHeight - height - 8))
+}
+const hidePopup = () => { popup.value = null }
 let jumpFrame
 const jump = point => {
+  hidePopup()
   const cell = document.getElementById(`screen-run-${point.run}`)?.closest('td')
   if (!cell) return
   cancelAnimationFrame(jumpFrame)
@@ -48,15 +62,24 @@ const jitter = run => {
           </circle>
           <circle v-for="point in arm.points.filter(point => point.percent !== 0)" :key="point.run" :data-run="point.run" :data-percent="point.percent"
             class="jump-dot" role="button" tabindex="0" :aria-label="`Show ${tooltip(point, arm.arm)}`"
+            :aria-describedby="popup?.point.run === point.run ? 'walkback-cost-popup' : undefined"
+            @mouseenter="showPopup($event, point, arm.arm)" @mouseleave="hidePopup"
+            @focus="showPopup($event, point, arm.arm)" @blur="hidePopup"
             @click="jump(point)" @keydown.enter.prevent="jump(point)" @keydown.space.prevent="jump(point)"
-            :cx="x(point.percent)" :cy="y(index) + jitter(point.run)" r="6" :fill="colors[arm.arm]" stroke="white">
-            <title>{{ tooltip(point, arm.arm) }}</title>
-          </circle>
+            :cx="x(point.percent)" :cy="y(index) + jitter(point.run)" r="6" :fill="colors[arm.arm]" stroke="white" />
           <line :x1="x(arm.mean_percent)" :x2="x(arm.mean_percent)" :y1="y(index) - 55" :y2="y(index) + 55" stroke="#111" stroke-width="4" />
           <text :x="x(arm.mean_percent) + 13" :y="y(index) - 62" class="average">average +{{ Math.round(arm.mean_percent) }}% (mean {{ Math.round(arm.mean_final) }} → {{ Math.round(arm.mean_accepted) }} {{ unit(arm.arm) }})</text>
         </g>
         <text x="750" y="435" text-anchor="middle" class="axis-label">How much higher the accepted advice's score is than the final advice's (each dot is one run)</text>
       </svg>
+    </div>
+    <div v-if="popup" id="walkback-cost-popup" ref="popupElement" class="advice-popup" role="tooltip"
+      :style="{left:`${popup.left}px`, top:`${popup.top}px`}">
+      <header>{{ popup.point.problem }} · {{ popup.point.run }} · {{ popup.point.steps_back }} steps back · +{{ score(popup.point.percent) }}%</header>
+      <strong>Final · {{ score(popup.point.final) }} {{ unit(popup.arm) }}</strong>
+      <pre>{{ popup.point.final_advice }}</pre>
+      <strong>Accepted · {{ score(popup.point.accepted) }} {{ unit(popup.arm) }}</strong>
+      <pre>{{ popup.point.accepted_advice }}</pre>
     </div>
   </figure>
 </template>
@@ -71,4 +94,8 @@ svg .axis-label { font-size:18px; }
 .unchanged-label { fill:var(--viewer-muted); }
 .jump-dot { cursor:pointer; }
 .jump-dot:focus-visible { outline:2px solid var(--viewer-text); outline-offset:3px; }
+.advice-popup { position:fixed; z-index:1000; pointer-events:none; box-sizing:border-box; width:min(440px, calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow:auto; padding:14px; border:1px solid var(--viewer-border); border-radius:8px; background:var(--viewer-surface); color:var(--viewer-text); box-shadow:0 4px 18px #0003; overflow-wrap:anywhere; }
+.advice-popup header { margin-bottom:12px; font-size:13px; }
+.advice-popup pre { margin:6px 0 14px; white-space:pre-wrap; font-family:monospace; }
+.advice-popup pre:last-child { margin-bottom:0; }
 </style>

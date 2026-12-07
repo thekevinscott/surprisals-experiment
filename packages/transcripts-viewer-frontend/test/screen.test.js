@@ -71,14 +71,14 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
   } finally {await server.close()}
 })
 
-test('cost dots scroll to their own cell and replay the yellow fade on click, Enter and Space', async () => {
+test('cost dots show advice on hover/focus and jump with a delayed, repeatable fade', async () => {
   const source=await readFile(new URL('../src/studies/screen/WalkbackCostChart.vue',import.meta.url),'utf8')
   const {descriptor}=parse(source)
   const compiled=compileScript(descriptor,{id:'dot-jump-test',inlineTemplate:true}).content
     .replace(/import \{([^}]+)\} from ["']vue["'];?/g,(_,names)=>`const {${names.replace(/\bas\b/g,':')}} = Vue`)
     .replace('export default','return')
   const Chart=new Function('Vue',compiled)(Vue)
-  const point={run:'runs/target',problem:'0001',steps_back:1,final:7,accepted:14,percent:100}
+  const point={run:'runs/target',problem:'0001',steps_back:1,final:7,accepted:14,percent:100,final_advice:'line one\n\nline two',accepted_advice:'  earlier <advice>\nlast line'}
   const render=Chart.setup({data:[{arm:'characters',n:2,unchanged:1,mean_final:5,mean_accepted:8.5,mean_percent:50,
     points:[point,{...point,run:'runs/unchanged',percent:0}]}]},{expose(){}})
   const nodes=[]
@@ -96,6 +96,8 @@ test('cost dots scroll to their own cell and replay the yellow fade on click, En
   let cancelled=0,animation
   const cell={scrollIntoView:options=>scrolls.push(options),getAnimations:()=>animation?[animation]:[],
     animate:(frames,options)=>{highlights.push({frames,options}); animation={cancel:()=>cancelled++}}}
+  const previousWindow=globalThis.window
+  globalThis.window={innerWidth:800,innerHeight:600}
   const previousDocument=globalThis.document
   const previousRequestFrame=globalThis.requestAnimationFrame
   const previousCancelFrame=globalThis.cancelAnimationFrame
@@ -121,6 +123,32 @@ test('cost dots scroll to their own cell and replay the yellow fade on click, En
     return {closest:selector=>{assert.equal(selector,'td'); return cell}}
   }}
   try {
+    const popupNode=()=>{
+      nodes.length=0; visit(render({},[]))
+      return nodes.find(node=>node.props?.role==='tooltip')
+    }
+    assert.equal(popupNode(),undefined)
+    assert.equal(unchanged.props.onMouseenter,undefined)
+    assert.equal(unchanged.props.onFocus,undefined)
+    assert.equal(dot.children,null,'individual dots have no native title')
+    const event={currentTarget:{getBoundingClientRect:()=>({right:795,bottom:590})}}
+    const shown=dot.props.onMouseenter(event)
+    popupNode().props.ref.value={getBoundingClientRect:()=>({width:440,height:200})}
+    await shown
+    const popup=popupNode()
+    assert.deepEqual(popup.props.style,{left:'352px',top:'392px'})
+    const html=await renderToString(createSSRApp({render:()=>popup}))
+    assert.match(html,/0001 · runs\/target · 1 steps back · \+100%/)
+    assert.match(html,/Final · 7 characters/)
+    assert.match(html,/Accepted · 14 characters/)
+    assert.match(html,/<pre>line one\n\nline two<\/pre>/)
+    assert.match(html,/<pre>  earlier &lt;advice&gt;\nlast line<\/pre>/)
+    dot.props.onMouseleave()
+    assert.equal(popupNode(),undefined)
+    await dot.props.onFocus(event)
+    assert.ok(popupNode())
+    dot.props.onBlur()
+    assert.equal(popupNode(),undefined)
     dot.props.onClick()
     dot.props.onClick()
     assert.equal(pendingFrames.size,1,'a new click replaces the pending jump')
@@ -137,6 +165,8 @@ test('cost dots scroll to their own cell and replay the yellow fade on click, En
     assert.equal(cancelled,3)
     assert.deepEqual(highlights,Array(4).fill({frames:[{backgroundColor:'#fef08a'},{backgroundColor:'transparent'}],options:{duration:2000,easing:'ease-out'}}))
   } finally {
+    if (previousWindow===undefined) delete globalThis.window
+    else globalThis.window=previousWindow
     if (previousDocument===undefined) delete globalThis.document
     else globalThis.document=previousDocument
     if (previousRequestFrame===undefined) delete globalThis.requestAnimationFrame

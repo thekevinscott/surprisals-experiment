@@ -63,11 +63,15 @@ WITH RECURSIVE documents AS MATERIALIZED (
   WHERE params."cap-strategy" IN ('characters', 'surprisal')
 ), outcomes AS MATERIALIZED (
   SELECT params."cap-strategy" AS arm, params.run_id, params.problem_id, summaries.accepted, summaries.steps_back,
+    CASE WHEN json_extract(summaries.content, '$.history[0].advice') = 'question'
+      THEN problems."question.txt" ELSE final.content END AS final_advice,
+    CASE WHEN summaries.accepted = 'question' THEN problems."question.txt" ELSE accepted.content END AS accepted_advice,
     CASE WHEN params."cap-strategy" = 'characters' THEN length(final.content)
       WHEN final.tokens IS NOT NULL THEN final.score END AS final_score,
     CASE WHEN params."cap-strategy" = 'characters' THEN length(accepted.content)
       WHEN accepted.tokens IS NOT NULL THEN accepted.score END AS accepted_score
   FROM params LEFT JOIN summaries ON summaries.run_id = params.run_id
+  LEFT JOIN problems ON problems.id = params.problem_id
   LEFT JOIN advices AS final ON final.id = summaries.run_id || '/' || json_extract(summaries.content, '$.history[0].advice')
   LEFT JOIN advices AS accepted ON accepted.id = summaries.run_id || '/' || summaries.accepted
   WHERE params."cap-strategy" IN ('characters', 'surprisal')
@@ -79,7 +83,8 @@ WITH RECURSIVE documents AS MATERIALIZED (
     avg(final_score) AS mean_final, avg(accepted_score) AS mean_accepted,
     avg(percent) AS mean_percent,
     json_group_array(json_object('run', run_id, 'problem', problem_id, 'steps_back', steps_back,
-      'final', final_score, 'accepted', accepted_score, 'percent', percent) ORDER BY run_id) AS points
+      'final', final_score, 'accepted', accepted_score, 'percent', percent,
+      'final_advice', final_advice, 'accepted_advice', accepted_advice) ORDER BY run_id) AS points
   FROM score_costs GROUP BY arm
 ), ranked AS (
   SELECT arm, steps_back, row_number() OVER (PARTITION BY arm ORDER BY steps_back) AS position,

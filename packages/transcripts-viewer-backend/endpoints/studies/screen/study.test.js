@@ -122,8 +122,9 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
       arms:[{arm:'characters',n:1,accepted:1,median:1},{arm:'surprisal',n:1,accepted:1,median:1}]})
     assert.deepEqual(walkedResult.walkback_cost.find(panel=>panel.arm==='characters'), {
       arm:'characters',n:1,unchanged:0,mean_final:7,mean_accepted:14,mean_percent:100,
-      points:[{run:'runs/c',problem:'0001',steps_back:1,final:7,accepted:14,percent:100}],
+      points:[{run:'runs/c',problem:'0001',steps_back:1,final:7,accepted:14,percent:100,final_advice:'😀 final',accepted_advice:'earlier advice'}],
     })
+    assert.equal(walkedResult.walkback_cost.find(panel=>panel.arm==='surprisal').points[0].accepted_advice,'Original question')
     const history=walkedResult.problems[0]
     const recorded=history.characters[0].walkbacks[0]
     assert.deepEqual(recorded.accepted,{advice_id:'runs/c/advices/earlier',content:'earlier advice',steps_back:1,passed:20})
