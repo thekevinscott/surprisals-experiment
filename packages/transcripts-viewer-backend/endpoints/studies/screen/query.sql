@@ -1,4 +1,4 @@
-WITH documents AS MATERIALIZED (
+WITH RECURSIVE documents AS MATERIALIZED (
   SELECT transcript_id AS id,
     group_concat(json_extract(content, '$'), char(10) ORDER BY position) AS content
   FROM transcript_rows WHERE transcript_id GLOB 'walkback/runs/*/summary.json'
@@ -61,12 +61,44 @@ WITH documents AS MATERIALIZED (
   FROM params
   LEFT JOIN run_turn_counts ON run_turn_counts.run_id = params.run_id
   WHERE params."cap-strategy" IN ('characters', 'surprisal')
+), outcomes AS MATERIALIZED (
+  SELECT params."cap-strategy" AS arm, summaries.accepted, summaries.steps_back
+  FROM params LEFT JOIN summaries ON summaries.run_id = params.run_id
+  WHERE params."cap-strategy" IN ('characters', 'surprisal')
+), ranked AS (
+  SELECT arm, steps_back, row_number() OVER (PARTITION BY arm ORDER BY steps_back) AS position,
+    count(*) OVER (PARTITION BY arm) AS n
+  FROM outcomes WHERE accepted IS NOT NULL
+), numeric_steps(step) AS (
+  SELECT 0 UNION ALL SELECT step + 1 FROM numeric_steps
+  WHERE step < (SELECT max(steps_back) FROM outcomes WHERE accepted != 'question')
+), buckets AS (
+  SELECT step AS ordering, CAST(step AS TEXT) AS label, step FROM numeric_steps
+  UNION ALL SELECT 1000000, 'Walking', NULL WHERE EXISTS (SELECT 1 FROM outcomes WHERE accepted IS NULL)
+  UNION ALL SELECT 1000001, 'Original question', NULL WHERE EXISTS (SELECT 1 FROM outcomes WHERE accepted = 'question')
+), histogram AS (
+  SELECT buckets.ordering, buckets.label,
+    count(*) FILTER (WHERE outcomes.arm = 'characters') AS characters,
+    count(*) FILTER (WHERE outcomes.arm = 'surprisal') AS surprisal
+  FROM buckets LEFT JOIN outcomes ON
+    (buckets.step = outcomes.steps_back AND outcomes.accepted != 'question') OR
+    (buckets.label = 'Walking' AND outcomes.accepted IS NULL) OR
+    (buckets.label = 'Original question' AND outcomes.accepted = 'question')
+  GROUP BY buckets.ordering, buckets.label
+), totals AS (
+  SELECT arm, count(*) AS n, count(accepted) AS accepted,
+    (SELECT avg(steps_back) FROM ranked WHERE ranked.arm = outcomes.arm
+      AND position IN ((ranked.n + 1) / 2, (ranked.n + 2) / 2)) AS median
+  FROM outcomes GROUP BY arm
 ), pairs AS (
   SELECT problem_id,
     json_group_array(json(value) ORDER BY json_extract(value, '$.id')) FILTER (WHERE arm = 'characters') AS characters,
     json_group_array(json(value) ORDER BY json_extract(value, '$.id')) FILTER (WHERE arm = 'surprisal') AS surprisal
   FROM run_rows GROUP BY problem_id ORDER BY problem_id
 )
-SELECT json_object('problems', json_group_array(json_object('problem', problem_id,
+SELECT json_object('steps_back', json_object(
+  'buckets', json((SELECT json_group_array(json_object('label', label, 'characters', characters, 'surprisal', surprisal) ORDER BY ordering) FROM histogram)),
+  'arms', json((SELECT json_group_array(json_object('arm', arm, 'n', n, 'accepted', accepted, 'median', median) ORDER BY arm) FROM totals))),
+  'problems', json_group_array(json_object('problem', problem_id,
   'characters', json(characters), 'surprisal', json(surprisal)))) AS result
 FROM pairs;

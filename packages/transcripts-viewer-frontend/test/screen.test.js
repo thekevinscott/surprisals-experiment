@@ -27,3 +27,20 @@ test('screen rows show recorded ended-on text and score, or final-first recorded
     assert.doesNotMatch(html,/<(?:button|input|select|details)\b|PASS|FAIL|UNFINISHED|Not yet|steps back|The recorded accepted advice/)
   } finally {await server.close()}
 })
+
+test('steps-back chart labels both arms, counts, special buckets and accepted-only medians', async () => {
+  const server = await createServer({configFile:false, optimizeDeps:{noDiscovery:true, include:[]}, server:{middlewareMode:true, ws:false}, plugins:[vue()]})
+  try {
+    const {default: Chart} = await server.ssrLoadModule('/src/studies/screen/StepsBackChart.vue')
+    const data={buckets:[{label:'0',characters:3,surprisal:2},{label:'Walking',characters:1,surprisal:0},{label:'Original question',characters:0,surprisal:1}],
+      arms:[{arm:'characters',n:4,median:0},{arm:'surprisal',n:3,median:0.5}]}
+    const html=await renderToString(createSSRApp({render:()=>h(Chart,{data})}))
+    assert.equal((html.match(/<rect /g) ?? []).length,6)
+    assert.match(html,/data-arm="characters" data-bucket="0" data-count="3"/)
+    assert.match(html,/data-arm="surprisal" data-bucket="Original question" data-count="1"/)
+    assert.match(html,/Characters: n=4, median steps back=0/)
+    assert.match(html,/Surprisal: n=3, median steps back=0.5/)
+    assert.match(html,/median among accepted runs/)
+    assert.match(html,/Number of source runs/)
+  } finally {await server.close()}
+})

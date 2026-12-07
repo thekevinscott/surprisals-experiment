@@ -64,6 +64,8 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     sqlite = new DatabaseSync(destination)
     const db = {query:async(sql,params) => Array.isArray(params) ? sqlite.prepare(sql).all(...params) : params ? sqlite.prepare(sql).all(params) : sqlite.prepare(sql).all()}
     const result = await screen(db)
+    assert.deepEqual(result.steps_back, {buckets:[{label:'0',characters:0,surprisal:0},{label:'Walking',characters:1,surprisal:1}],
+      arms:[{arm:'characters',n:1,accepted:0,median:null},{arm:'surprisal',n:1,accepted:0,median:null}]})
     assert.equal(result.problems.length,1)
     const pair = result.problems[0]
     assert.equal(pair.problem,'0001')
@@ -115,7 +117,10 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     const walked=join(root,'walked.db')
     await execute(process.execPath,[refresh.pathname,root,refreshed,walked])
     sqlite=new DatabaseSync(walked)
-    const history=(await screen(db)).problems[0]
+    const walkedResult=await screen(db)
+    assert.deepEqual(walkedResult.steps_back, {buckets:[{label:'0',characters:0,surprisal:0},{label:'1',characters:1,surprisal:0},{label:'Original question',characters:0,surprisal:1}],
+      arms:[{arm:'characters',n:1,accepted:1,median:1},{arm:'surprisal',n:1,accepted:1,median:1}]})
+    const history=walkedResult.problems[0]
     const recorded=history.characters[0].walkbacks[0]
     assert.deepEqual(recorded.accepted,{advice_id:'runs/c/advices/earlier',content:'earlier advice',steps_back:1,passed:20})
     assert.deepEqual(recorded.history.map(step=>[step.advice_id,step.passed]),[['runs/c/advices/final',17],['runs/c/advices/earlier',20]])
