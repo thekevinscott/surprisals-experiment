@@ -120,9 +120,9 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     const walkedResult=await screen(db)
     assert.deepEqual(walkedResult.steps_back, {buckets:[{label:'0',characters:0,surprisal:0},{label:'1',characters:1,surprisal:0},{label:'Original question',characters:0,surprisal:1}],
       arms:[{arm:'characters',n:1,accepted:1,median:1},{arm:'surprisal',n:1,accepted:1,median:1}]})
-    assert.deepEqual(walkedResult.score_changes.find(panel=>panel.arm==='characters'), {
-      arm:'characters',n:1,omitted:0,maximum:14,median_absolute:7,median_relative:1,
-      rows:[{run:'runs/c',problem:'0001',steps_back:1,final:7,accepted:14,relative_change:1}],
+    assert.deepEqual(walkedResult.walkback_cost.find(panel=>panel.arm==='characters'), {
+      arm:'characters',n:1,unchanged:0,mean_final:7,mean_accepted:14,mean_percent:100,
+      points:[{run:'runs/c',problem:'0001',steps_back:1,final:7,accepted:14,percent:100}],
     })
     const history=walkedResult.problems[0]
     const recorded=history.characters[0].walkbacks[0]
@@ -141,6 +141,15 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     assert.ok(history.characters[0].cells.some(c=>c.id==='screen/runs/earlier'))
     const {attempts:historyAttempts}=await screenSample(db,'walkback/runs/walked#history/0',0)
     assert.equal(historyAttempts.length,2); assert.equal(historyAttempts[1].tests,tests)
+    sqlite.prepare('INSERT INTO runs(id) VALUES (?)').run('runs/unchanged')
+    sqlite.prepare('INSERT INTO params(run_id,"cap-strategy","problem-dir") VALUES (?,?,?)').run('runs/unchanged','characters','data/0001')
+    sqlite.prepare('INSERT INTO advices(id,content) VALUES (?,?)').run('runs/unchanged/advices/final','abc')
+    sqlite.prepare('INSERT INTO transcripts(id) VALUES (?)').run('walkback/runs/unchanged/summary.json')
+    sqlite.prepare('INSERT INTO transcript_rows VALUES (?,0,?)').run('walkback/runs/unchanged/summary.json',JSON.stringify(JSON.stringify({source_run:'unchanged',accepted:'advices/final',steps_back:0,history:[{advice:'advices/final',chars:3,passed:20}]})))
+    const cost=(await screen(db)).walkback_cost.find(panel=>panel.arm==='characters')
+    assert.equal(cost.n,2); assert.equal(cost.unchanged,1)
+    assert.equal(cost.mean_final,5); assert.equal(cost.mean_accepted,8.5); assert.equal(cost.mean_percent,50)
+    assert.equal(cost.points.find(point=>point.run==='runs/unchanged').percent,0)
     const untouched=new DatabaseSync(source,{readOnly:true})
     assert.equal(untouched.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='screen_cells'").get().n,0)
     untouched.close()

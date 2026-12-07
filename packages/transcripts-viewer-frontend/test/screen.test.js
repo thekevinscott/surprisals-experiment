@@ -45,21 +45,24 @@ test('steps-back chart labels both arms, counts, special buckets and accepted-on
   } finally {await server.close()}
 })
 
-test('score-change chart renders separate unit panels, endpoints, run titles and omitted counts', async () => {
+test('walk-back cost strip groups unchanged runs and shows all-run means with deterministic dots', async () => {
   const server = await createServer({configFile:false, optimizeDeps:{noDiscovery:true, include:[]}, server:{middlewareMode:true, ws:false}, plugins:[vue()]})
   try {
-    const {default: Chart} = await server.ssrLoadModule('/src/studies/screen/ScoreChangeChart.vue')
-    const data=[{arm:'characters',n:1,omitted:2,maximum:31,median_absolute:2,median_relative:2/29,
-      rows:[{run:'runs/source',problem:'0001',steps_back:3,final:29,accepted:31,relative_change:2/29}]},
-      {arm:'surprisal',n:1,omitted:4,maximum:12,median_absolute:2,median_relative:.2,
-      rows:[{run:'runs/other',problem:'0002',steps_back:1,final:10,accepted:12,relative_change:.2}]}]
-    const html=await renderToString(createSSRApp({render:()=>h(Chart,{data})}))
-    assert.match(html,/29 → 31 \(\+6.9%\)/)
-    assert.match(html,/Surprisal \(bits\)/)
-    assert.match(html,/median absolute change 2 bits/)
-    assert.match(html,/2 runs at 0 steps omitted/)
-    assert.match(html,/title="runs\/source"/)
-    assert.equal((html.match(/class="score-row"/g) ?? []).length,2)
-    assert.equal((html.match(/<line /g) ?? []).length,6)
+    const {default: Chart} = await server.ssrLoadModule('/src/studies/screen/WalkbackCostChart.vue')
+    const data=[{arm:'characters',n:2,unchanged:1,mean_final:5,mean_accepted:8.5,mean_percent:50,
+      points:[{run:'runs/a',problem:'0001',steps_back:1,final:7,accepted:14,percent:100},
+        {run:'runs/b',problem:'0002',steps_back:0,final:3,accepted:3,percent:0}]},
+      {arm:'surprisal',n:1,unchanged:0,mean_final:10,mean_accepted:12,mean_percent:20,
+      points:[{run:'runs/c',problem:'0003',steps_back:2,final:10,accepted:12,percent:20}]}]
+    const render=()=>renderToString(createSSRApp({render:()=>h(Chart,{data})}))
+    const html=await render()
+    assert.equal(html,await render())
+    assert.equal((html.match(/data-run=/g) ?? []).length,2)
+    assert.match(html,/1 unchanged/)
+    assert.match(html,/average \+50% \(mean 5 → 9 characters\)/)
+    assert.match(html,/average \+20% \(mean 10 → 12 bits\)/)
+    assert.match(html,/0001 · 1 steps back · 7 → 14 characters/)
+    assert.match(html,/0003 · 2 steps back · 10 → 12 bits/)
+    assert.doesNotMatch(html,/median|omitted|score-row|<table/)
   } finally {await server.close()}
 })

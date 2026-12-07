@@ -4,7 +4,7 @@ import {pageReady} from '../../composables/pageScroll.js'
 import {queryJson} from '../../utils/query-json.js'
 import ScreenRun from './ScreenRun.vue'
 import StepsBackChart from './StepsBackChart.vue'
-import ScoreChangeChart from './ScoreChangeChart.vue'
+import WalkbackCostChart from './WalkbackCostChart.vue'
 const data = ref(null), error = ref('')
 const controller = new AbortController()
 onUnmounted(() => controller.abort())
@@ -17,7 +17,7 @@ onMounted(async () => {
 <template>
   <section aria-label="Phase 1 screen">
     <StepsBackChart v-if="data" :data="data.steps_back" />
-    <ScoreChangeChart v-if="data" :data="data.score_changes" />
+    <WalkbackCostChart v-if="data" :data="data.walkback_cost" />
     <h2>Phase 1 screen</h2>
     <p>20 fresh T samples · medium thinking · PASS requires at least 18/20 and no unfinished samples.</p>
     <p class="snapshot-note">Snapshot: new completions appear after refreshing the viewer data.</p>

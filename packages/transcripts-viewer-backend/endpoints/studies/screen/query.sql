@@ -71,27 +71,16 @@ WITH RECURSIVE documents AS MATERIALIZED (
   LEFT JOIN advices AS final ON final.id = summaries.run_id || '/' || json_extract(summaries.content, '$.history[0].advice')
   LEFT JOIN advices AS accepted ON accepted.id = summaries.run_id || '/' || summaries.accepted
   WHERE params."cap-strategy" IN ('characters', 'surprisal')
-), score_changes AS MATERIALIZED (
-  SELECT *, abs(accepted_score - final_score) AS absolute_change,
-    (accepted_score - final_score) / nullif(final_score * 1.0, 0) AS relative_change
-  FROM outcomes WHERE accepted IS NOT NULL AND steps_back > 0
-), score_ranks AS (
-  SELECT *, row_number() OVER (PARTITION BY arm ORDER BY absolute_change) AS absolute_position,
-    row_number() OVER (PARTITION BY arm ORDER BY relative_change) AS relative_position,
-    count(*) OVER (PARTITION BY arm) AS n
-  FROM score_changes
-), score_panels AS (
-  SELECT arm, count(*) AS n,
-    (SELECT count(*) FROM outcomes WHERE outcomes.arm = score_changes.arm AND steps_back = 0) AS omitted,
-    max(max(final_score, accepted_score)) AS maximum,
-    (SELECT avg(absolute_change) FROM score_ranks WHERE score_ranks.arm = score_changes.arm
-      AND absolute_position IN ((n + 1) / 2, (n + 2) / 2)) AS median_absolute,
-    (SELECT avg(relative_change) FROM score_ranks WHERE score_ranks.arm = score_changes.arm
-      AND relative_position IN ((n + 1) / 2, (n + 2) / 2)) AS median_relative,
+), score_costs AS (
+  SELECT *, 100.0 * (accepted_score - final_score) / nullif(final_score, 0) AS percent
+  FROM outcomes WHERE accepted IS NOT NULL
+), cost_arms AS (
+  SELECT arm, count(*) AS n, count(*) FILTER (WHERE percent = 0) AS unchanged,
+    avg(final_score) AS mean_final, avg(accepted_score) AS mean_accepted,
+    avg(percent) AS mean_percent,
     json_group_array(json_object('run', run_id, 'problem', problem_id, 'steps_back', steps_back,
-      'final', final_score, 'accepted', accepted_score, 'relative_change', relative_change)
-      ORDER BY steps_back DESC, relative_change DESC, run_id) AS rows
-  FROM score_changes GROUP BY arm
+      'final', final_score, 'accepted', accepted_score, 'percent', percent) ORDER BY run_id) AS points
+  FROM score_costs GROUP BY arm
 ), ranked AS (
   SELECT arm, steps_back, row_number() OVER (PARTITION BY arm ORDER BY steps_back) AS position,
     count(*) OVER (PARTITION BY arm) AS n
@@ -126,8 +115,9 @@ WITH RECURSIVE documents AS MATERIALIZED (
 SELECT json_object('steps_back', json_object(
   'buckets', json((SELECT json_group_array(json_object('label', label, 'characters', characters, 'surprisal', surprisal) ORDER BY ordering) FROM histogram)),
   'arms', json((SELECT json_group_array(json_object('arm', arm, 'n', n, 'accepted', accepted, 'median', median) ORDER BY arm) FROM totals))),
-  'score_changes', json((SELECT json_group_array(json_object('arm', arm, 'n', n, 'omitted', omitted,
-    'maximum', maximum, 'median_absolute', median_absolute, 'median_relative', median_relative, 'rows', json(rows)) ORDER BY arm) FROM score_panels)),
+  'walkback_cost', json((SELECT json_group_array(json_object('arm', arm, 'n', n, 'unchanged', unchanged,
+    'mean_final', mean_final, 'mean_accepted', mean_accepted, 'mean_percent', mean_percent,
+    'points', json(points)) ORDER BY arm) FROM cost_arms)),
   'problems', json_group_array(json_object('problem', problem_id,
   'characters', json(characters), 'surprisal', json(surprisal)))) AS result
 FROM pairs;
