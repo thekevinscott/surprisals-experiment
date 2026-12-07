@@ -6,12 +6,23 @@ const x = percent => 300 + percent / 125 * 1050
 const y = index => 110 + index * 170
 const score = value => Number(value.toFixed(1)).toLocaleString()
 const tooltip = (point, arm) => `${point.problem} · ${point.run} · ${point.steps_back} steps back · ${score(point.final)} → ${score(point.accepted)} ${unit(arm)}`
+let jumpFrame
 const jump = point => {
   const cell = document.getElementById(`screen-run-${point.run}`)?.closest('td')
   if (!cell) return
-  cell.scrollIntoView({behavior:'smooth', block:'center'})
+  cancelAnimationFrame(jumpFrame)
   for (const animation of cell.getAnimations()) animation.cancel()
-  cell.animate([{backgroundColor:'#fef08a'}, {backgroundColor:'transparent'}], {duration:2000, easing:'ease-out'})
+  const center = () => cell.scrollIntoView({behavior:'instant', block:'center'})
+  center()
+  let started
+  const settle = now => {
+    started ??= now
+    center()
+    // Lazy advice graphs change row heights after the jump.
+    if (now - started < 2000) jumpFrame = requestAnimationFrame(settle)
+    else cell.animate([{backgroundColor:'#fef08a'}, {backgroundColor:'transparent'}], {duration:2000, easing:'ease-out'})
+  }
+  jumpFrame = requestAnimationFrame(settle)
 }
 const jitter = run => {
   let hash = 0

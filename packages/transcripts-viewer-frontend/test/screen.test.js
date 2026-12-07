@@ -97,6 +97,25 @@ test('cost dots scroll to their own cell and replay the yellow fade on click, En
   const cell={scrollIntoView:options=>scrolls.push(options),getAnimations:()=>animation?[animation]:[],
     animate:(frames,options)=>{highlights.push({frames,options}); animation={cancel:()=>cancelled++}}}
   const previousDocument=globalThis.document
+  const previousRequestFrame=globalThis.requestAnimationFrame
+  const previousCancelFrame=globalThis.cancelAnimationFrame
+  const pendingFrames=new Map()
+  let frameId=0
+  globalThis.requestAnimationFrame=callback=>{pendingFrames.set(++frameId,callback); return frameId}
+  globalThis.cancelAnimationFrame=id=>pendingFrames.delete(id)
+  const frame=now=>{
+    const callbacks=[...pendingFrames.values()]
+    pendingFrames.clear()
+    callbacks.forEach(callback=>callback(now))
+  }
+  const settle=()=>{
+    const before=highlights.length
+    frame(0); frame(1000)
+    assert.equal(highlights.length,before,'wait for lazy row growth before highlighting')
+    frame(2000)
+    assert.equal(highlights.length,before+1)
+    assert.equal(pendingFrames.size,0)
+  }
   globalThis.document={getElementById:id=>{
     assert.equal(id,'screen-run-runs/target')
     return {closest:selector=>{assert.equal(selector,'td'); return cell}}
@@ -104,16 +123,25 @@ test('cost dots scroll to their own cell and replay the yellow fade on click, En
   try {
     dot.props.onClick()
     dot.props.onClick()
+    assert.equal(pendingFrames.size,1,'a new click replaces the pending jump')
+    settle()
+    dot.props.onClick()
+    settle()
     let prevented=0
     for (const key of ['Enter',' ']) {
       for (const handler of dot.props.onKeydown) handler({key,preventDefault(){prevented++}})
+      settle()
     }
     assert.equal(prevented,2)
-    assert.deepEqual(scrolls,Array(4).fill({behavior:'smooth',block:'center'}))
+    assert.deepEqual(scrolls,Array(17).fill({behavior:'instant',block:'center'}))
     assert.equal(cancelled,3)
     assert.deepEqual(highlights,Array(4).fill({frames:[{backgroundColor:'#fef08a'},{backgroundColor:'transparent'}],options:{duration:2000,easing:'ease-out'}}))
   } finally {
     if (previousDocument===undefined) delete globalThis.document
     else globalThis.document=previousDocument
+    if (previousRequestFrame===undefined) delete globalThis.requestAnimationFrame
+    else globalThis.requestAnimationFrame=previousRequestFrame
+    if (previousCancelFrame===undefined) delete globalThis.cancelAnimationFrame
+    else globalThis.cancelAnimationFrame=previousCancelFrame
   }
 })
