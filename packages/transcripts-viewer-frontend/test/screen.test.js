@@ -44,3 +44,22 @@ test('steps-back chart labels both arms, counts, special buckets and accepted-on
     assert.match(html,/Number of source runs/)
   } finally {await server.close()}
 })
+
+test('score-change chart renders separate unit panels, endpoints, run titles and omitted counts', async () => {
+  const server = await createServer({configFile:false, optimizeDeps:{noDiscovery:true, include:[]}, server:{middlewareMode:true, ws:false}, plugins:[vue()]})
+  try {
+    const {default: Chart} = await server.ssrLoadModule('/src/studies/screen/ScoreChangeChart.vue')
+    const data=[{arm:'characters',n:1,omitted:2,maximum:31,median_absolute:2,median_relative:2/29,
+      rows:[{run:'runs/source',problem:'0001',steps_back:3,final:29,accepted:31,relative_change:2/29}]},
+      {arm:'surprisal',n:1,omitted:4,maximum:12,median_absolute:2,median_relative:.2,
+      rows:[{run:'runs/other',problem:'0002',steps_back:1,final:10,accepted:12,relative_change:.2}]}]
+    const html=await renderToString(createSSRApp({render:()=>h(Chart,{data})}))
+    assert.match(html,/29 → 31 \(\+6.9%\)/)
+    assert.match(html,/Surprisal \(bits\)/)
+    assert.match(html,/median absolute change 2 bits/)
+    assert.match(html,/2 runs at 0 steps omitted/)
+    assert.match(html,/title="runs\/source"/)
+    assert.equal((html.match(/class="score-row"/g) ?? []).length,2)
+    assert.equal((html.match(/<line /g) ?? []).length,6)
+  } finally {await server.close()}
+})
