@@ -131,6 +131,31 @@ async def test_default_advice_path_and_sample_count_stay_the_same(world):
     assert all(logs.is_relative_to(world.source / "advices/final/post-check/medium/ts") for _, logs, _ in world.calls)
 
 
+@pytest.mark.parametrize("resume", [False, True])
+async def test_killed_generation_is_retried_without_testing_its_source(world, monkeypatch, resume):
+    attempts = world.source / "advices/final/post-check/medium/ts/0/attempts"
+    if resume:
+        write_json(attempts / "0/generation.json", {"exit_code": 137})
+        (attempts / "0/src").mkdir()
+    generate = post_check.prompt_t
+
+    async def killed_then_successful(*args, **kwargs):
+        result = await generate(*args, **kwargs)
+        return SimpleNamespace(exit_code=137) if not resume and len(world.calls) == 1 else result
+
+    monkeypatch.setattr(post_check, "prompt_t", killed_then_successful)
+    monkeypatch.setitem(post_check.retried.__globals__, "DELAYS", (0,))
+    code, summary = await world.invoke("--samples", "1")
+
+    assert code == 0 and summary["all_passed"] == [True]
+    assert len(world.calls) == (1 if resume else 2)
+    assert sorted(path.name for path in attempts.iterdir()) == ["0", "1"]
+    assert json.loads((attempts / "0/generation.json").read_text()) == {"exit_code": 137}
+    assert json.loads((attempts / "1/generation.json").read_text()) == {"exit_code": 0}
+    assert not (attempts / "0/tests.json").exists()
+    assert world.tested == [attempts / "1/src"]
+
+
 async def test_selection_uses_exact_earlier_advice_without_calling_final_selector(world, monkeypatch):
     async def no_final(*args):
         raise AssertionError("An explicit selection must not fall back to the final")

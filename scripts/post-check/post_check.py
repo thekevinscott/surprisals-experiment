@@ -132,9 +132,9 @@ async def run_samples(
                             attempt / "generation.json",
                             json.dumps({"exit_code": t_run.exit_code}, indent=2) + "\n",
                         )
-                        if t_run.exit_code == -1:
+                        if t_run.exit_code != 0:
                             raise RuntimeError(
-                                "T infrastructure failed: botbox could not obtain an exit code"
+                                f"T infrastructure failed: botbox exited with code {t_run.exit_code}"
                             )
                         return source
                 except TimeoutError:
@@ -154,7 +154,7 @@ async def run_samples(
         try:
             async with pool:
                 generation = attempt / "generation.json" if attempt else None
-                if generation and generation.exists() and json.loads(generation.read_text()).get("exit_code", -1) != -1:
+                if generation and generation.exists() and json.loads(generation.read_text()).get("exit_code", -1) == 0:
                     source = attempt / "src"
                 else:
                     source = await produce_code(sample)
