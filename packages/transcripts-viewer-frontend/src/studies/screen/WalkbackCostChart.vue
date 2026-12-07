@@ -28,13 +28,19 @@ const jump = point => {
   for (const animation of cell.getAnimations()) animation.cancel()
   const center = () => cell.scrollIntoView({behavior:'instant', block:'center'})
   center()
-  let started
+  let started, stableSince, previous, highlighted = false
   const settle = now => {
     started ??= now
+    const rect = cell.getBoundingClientRect()
+    if (!previous || Math.abs(rect.top - previous.top) > 1 || Math.abs(rect.bottom - previous.bottom) > 1) stableSince = now
     center()
+    previous = cell.getBoundingClientRect()
+    if (!highlighted && (now - stableSince >= 120 || now - started >= 2000)) {
+      cell.animate([{backgroundColor:'#fef08a'}, {backgroundColor:'transparent'}], {duration:2000, easing:'ease-out'})
+      highlighted = true
+    }
     // Lazy advice graphs change row heights after the jump.
     if (now - started < 2000) jumpFrame = requestAnimationFrame(settle)
-    else cell.animate([{backgroundColor:'#fef08a'}, {backgroundColor:'transparent'}], {duration:2000, easing:'ease-out'})
   }
   jumpFrame = requestAnimationFrame(settle)
 }

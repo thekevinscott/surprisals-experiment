@@ -93,8 +93,9 @@ test('cost dots show advice on hover/focus and jump with a delayed, repeatable f
   assert.equal(dot.props.role,'button'); assert.equal(dot.props.tabindex,'0')
   assert.equal(unchanged.props.onClick,undefined); assert.equal(unchanged.props.tabindex,undefined)
   const scrolls=[],highlights=[]
-  let cancelled=0,animation
-  const cell={scrollIntoView:options=>scrolls.push(options),getAnimations:()=>animation?[animation]:[],
+  let cancelled=0,animation,offset=0
+  const cell={scrollIntoView:options=>{scrolls.push(options); offset=0},getAnimations:()=>animation?[animation]:[],
+    getBoundingClientRect:()=>({top:200+offset,bottom:400+offset}),
     animate:(frames,options)=>{highlights.push({frames,options}); animation={cancel:()=>cancelled++}}}
   const previousWindow=globalThis.window
   globalThis.window={innerWidth:800,innerHeight:600}
@@ -112,10 +113,18 @@ test('cost dots show advice on hover/focus and jump with a delayed, repeatable f
   }
   const settle=()=>{
     const before=highlights.length
-    frame(0); frame(1000)
-    assert.equal(highlights.length,before,'wait for lazy row growth before highlighting')
+    frame(0); frame(60)
+    offset=100
+    frame(100); frame(200)
+    assert.equal(highlights.length,before,'row movement resets the stable interval')
+    frame(220)
+    assert.equal(highlights.length,before+1,'highlight after 120 ms of stable position')
+    offset=150
+    frame(500)
+    assert.equal(offset,0,'later row movement is still re-centered')
+    frame(1000)
     frame(2000)
-    assert.equal(highlights.length,before+1)
+    assert.equal(highlights.length,before+1,'later movement does not restart the fade')
     assert.equal(pendingFrames.size,0)
   }
   globalThis.document={getElementById:id=>{
@@ -161,7 +170,7 @@ test('cost dots show advice on hover/focus and jump with a delayed, repeatable f
       settle()
     }
     assert.equal(prevented,2)
-    assert.deepEqual(scrolls,Array(17).fill({behavior:'instant',block:'center'}))
+    assert.deepEqual(scrolls,Array(37).fill({behavior:'instant',block:'center'}))
     assert.equal(cancelled,3)
     assert.deepEqual(highlights,Array(4).fill({frames:[{backgroundColor:'#fef08a'},{backgroundColor:'transparent'}],options:{duration:2000,easing:'ease-out'}}))
   } finally {
