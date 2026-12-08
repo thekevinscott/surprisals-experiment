@@ -7,6 +7,7 @@ from pathlib import Path
 
 from surprisals_experiment.config import Config
 from run_database import QuestionDatabase
+from ..utils.infra_failure import ProviderFailure
 from ..utils.write import write
 from .run_test_suite_for_t import run_test_suite_for_t
 from .results import TestResult, TestSuiteResult
@@ -19,7 +20,11 @@ async def run_test_suite(
     for solution in solutions:
         started = time.monotonic()
         generation = solution.parent / "generation.json"
-        work_limit = json.loads(generation.read_text()).get("work_limit") if generation.exists() else None
+        record = json.loads(generation.read_text()) if generation.exists() else {}
+        work_limit = record.get("work_limit")
+        if not work_limit and (record.get("failure_kind") in ("docker", "provider")
+                               or record.get("timed_out") or record.get("exit_code", 0) != 0):
+            raise ProviderFailure("Cannot score an infrastructure failure")
         if work_limit:
             result = TestSuiteResult([
                 TestResult(index, False, "work_limit", "", "T exceeded its work budget", None)

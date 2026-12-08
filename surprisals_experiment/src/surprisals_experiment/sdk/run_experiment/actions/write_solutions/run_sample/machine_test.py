@@ -87,6 +87,7 @@ async def test_exhausted_timeouts_stay_pending_on_restart(config, botbox_script)
     assert fork['pending'] == 1 and fork['completed'] == 0
     result, solution = await read_progress(run)
     assert result['attempts'] == 0 and solution is None
-    with pytest.raises(RuntimeError, match='1 attempts exhausted'):
-        await run_sample(run, sample)
-    assert not botbox_script.sessions
+    botbox_script.solutions.append(PASS)
+    await run_sample(run, sample)
+    assert len(botbox_script.sessions) == 1
+    assert json.loads((turn.t_dir(0)/'attempts/1/tests.json').read_text())['all_passed']

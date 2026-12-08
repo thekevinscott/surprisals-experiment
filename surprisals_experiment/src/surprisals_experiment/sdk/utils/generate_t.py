@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..prompt_t import prompt_t
 from .write import write
+from .infra_failure import DockerFailure, ProviderFailure
 from .work_limit import TWorkLimitReached
 
 
@@ -25,37 +26,51 @@ def all_timed_out(output: Path) -> bool:
 async def generate_t(config, advice: str, output: Path, *, on_delta=None, thinking=None,
                      retry_timeouts: bool = False) -> Path:
     previous = attempt_paths(output)
-    used = 0 if retry_timeouts else len(previous)
     number = int(previous[-1].name) + 1 if previous else 0
-    error = None
-    for index in range(used, config.t_sample_retries + 1):
-        if index:
-            delay = min(5 * 2 ** min(index - 1, 4), 60)
+    # A resumed unfinished sample gets a fresh bounded recovery batch. Historical
+    # attempts stay on disk, including Docker records that never consume this budget.
+    provider_failures = docker_failures = 0
+    delay = 0
+    while provider_failures <= config.t_sample_retries:
+        if delay:
             if on_delta is not None:
-                on_delta("retry", f"T attempt {index + 1}/{config.t_sample_retries + 1} in {delay}s\n")
+                label = f"Docker retry {docker_failures}/{config.infra_retries}" if docker_failures else f"T attempt {provider_failures + 1}/{config.t_sample_retries + 1}"
+                on_delta("retry", f"{label} in {delay}s\n")
             await asyncio.sleep(delay)
         attempt = output / "attempts" / str(number)
         attempt.mkdir(parents=True)
         number += 1
         source = attempt / "src"
         try:
-            async with asyncio.timeout(config.t_sample_timeout):
-                result = await prompt_t(config, advice, output=source, logs=attempt,
-                                        on_delta=on_delta, thinking=thinking)
-            write(attempt / "generation.json", json.dumps({"exit_code": result.exit_code}, indent=2) + "\n")
-            if result.exit_code == -1:
-                raise RuntimeError("T infrastructure failed: botbox could not obtain an exit code")
+            result = await prompt_t(config, advice, output=source, logs=attempt,
+                                    on_delta=on_delta, thinking=thinking)
+            if result.exit_code != 0:
+                raise ProviderFailure(f"T infrastructure failed: exit code {result.exit_code}")
+            write(attempt / "generation.json", json.dumps({"exit_code": 0}, indent=2) + "\n")
             return source
         except TWorkLimitReached as exc:
             write(attempt / "generation.json", json.dumps({
-                "exit_code": 1,
+                "exit_code": 1, "failure_kind": "work_limit",
                 "work_limit": {"kind": "assistant_messages", "limit": exc.limit, "observed": exc.observed},
             }, indent=2) + "\n")
             return source
-        except TimeoutError as exc:
-            error = exc
-            write(attempt / "generation.json", json.dumps({"timed_out": True}, indent=2) + "\n")
         except Exception as exc:
-            error = exc
-            write(attempt / "generation.json", json.dumps({"exit_code": -1, "error": str(exc)}, indent=2) + "\n")
-    raise RuntimeError(f"T infrastructure failed: {config.t_sample_retries + 1} attempts exhausted") from error
+            docker = isinstance(exc, DockerFailure)
+            record = {"exit_code": -1, "failure_kind": "docker" if docker else "provider",
+                      "error": str(exc)}
+            if isinstance(exc, TimeoutError):
+                record["timed_out"] = True
+            if docker:
+                docker_failures += 1
+                record["docker_failure"] = docker_failures
+            else:
+                provider_failures += 1
+                docker_failures = 0
+                record["provider_attempt"] = provider_failures
+            write(attempt / "generation.json", json.dumps(record, indent=2) + "\n")
+            if docker_failures > config.infra_retries:
+                raise RuntimeError(f"T infrastructure failed: {docker_failures} Docker failures exhausted") from exc
+            if provider_failures > config.t_sample_retries:
+                raise RuntimeError(f"T infrastructure failed: {provider_failures} attempts exhausted") from exc
+            failures = docker_failures if docker else provider_failures
+            delay = min(5 * 2 ** min(failures - 1, 4), 60)

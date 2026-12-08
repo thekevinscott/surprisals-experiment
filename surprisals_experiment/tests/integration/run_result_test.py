@@ -50,9 +50,9 @@ def describe_run_result():
         world = [
             asked,
             *[State(T(error=error), sent=t_sent(f'{TURN}/ts/0/attempts/{attempt}', 'ok'), logs=retries[attempt],
-                    files={f'{TURN}/ts/0/attempts/{attempt - 1}/generation.json': {'exit_code': -1, 'error': 'provider unavailable'}} if attempt else pending) for attempt in range(10)],
+                    files={f'{TURN}/ts/0/attempts/{attempt - 1}/generation.json': {'exit_code': -1, 'failure_kind': 'provider', 'provider_attempt': attempt, 'error': 'provider unavailable'}} if attempt else pending) for attempt in range(10)],
             Done(outcome=RuntimeError(failure), files={f'{TURN}/error.txt': Containing(failure),
-                                                     f'{TURN}/ts/0/attempts/9/generation.json': {'exit_code': -1, 'error': 'provider unavailable'}}),
+                                                     f'{TURN}/ts/0/attempts/9/generation.json': {'exit_code': -1, 'failure_kind': 'provider', 'provider_attempt': 10, 'error': 'provider unavailable'}}),
         ]
         async with execute_run_experiment(config, world):
             pass

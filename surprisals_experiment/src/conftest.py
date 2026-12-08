@@ -42,7 +42,7 @@ def botbox_script():
             )
             assert workdir == "/solution"
             Path(output).mkdir(parents=True, exist_ok=True)
-            (Path(output) / "stdout.txt").write_text("")
+            (Path(output) / "stdout.txt").write_text('{"type":"session"}\n')
             async with FakeSession(self.agent, mounts, output, script) as session:
                 await session.message(
                     (advice_dir / "advice.md").read_bytes().decode("utf-8")

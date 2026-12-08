@@ -27,6 +27,7 @@ async def test_work_limit_stops_running_container_and_fails_even_correct_code(co
             (solution / 'main.py').write_text('print(int(input()) * 2)\n')
             # The real stdout follower must interrupt this run before it returns.
             events = [{'type': 'message_end', 'message': {'role':'assistant', 'stopReason':'toolUse'}}] * 2
+            events.insert(0, {'type': 'session'})
             (output / 'stdout.txt').write_text(''.join(json.dumps(e)+'\n' for e in events))
             try:
                 await asyncio.Event().wait()
@@ -38,7 +39,7 @@ async def test_work_limit_stops_running_container_and_fails_even_correct_code(co
         source = await generate_t(config, 'advice', config.output / 'sample')
     assert stopped.is_set() and calls == 1
     record = json.loads((source.parent / 'generation.json').read_text())
-    assert record == {'exit_code': 1, 'work_limit': {'kind':'assistant_messages', 'limit':2, 'observed':2}}
+    assert record == {'exit_code': 1, 'failure_kind': 'work_limit', 'work_limit': {'kind':'assistant_messages', 'limit':2, 'observed':2}}
     assert not all_timed_out(config.output / 'sample')
     await run_test_suite(config, [source], QuestionDatabase(config.problem_dir))
     tests = json.loads((source.parent / 'tests.json').read_text())

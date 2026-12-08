@@ -67,7 +67,8 @@ def evaluated(*paths):
 
 
 def timed_out(path):
-    return {f'{path}/generation.json': {'timed_out': True}}
+    return {f'{path}/generation.json': {'timed_out': True, 'exit_code': -1, 'failure_kind': 'provider',
+                                      'error': '', 'provider_attempt': int(path.rsplit('/', 1)[1]) + 1}}
 
 
 def solved(config, path, attempts):

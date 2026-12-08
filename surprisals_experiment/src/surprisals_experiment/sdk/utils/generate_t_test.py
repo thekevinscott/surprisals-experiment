@@ -36,25 +36,6 @@ async def test_retry_appends_after_highest_attempt_without_changing_old_files(co
     assert all(call.args[1] == 'recorded advice' for call in prompt.await_args_list)
 
 
-async def test_backstop_cancels_a_hanging_attempt(config, monkeypatch):
-    config.t_sample_timeout = .01
-    config.t_sample_retries = 0
-    cancelled = False
-
-    async def hang(*args, **kwargs):
-        nonlocal cancelled
-        try:
-            await asyncio.Event().wait()
-        finally:
-            cancelled = True
-
-    monkeypatch.setattr(generation, 'prompt_t', hang)
-    with pytest.raises(RuntimeError, match='1 attempts exhausted'):
-        await generation.generate_t(config, 'advice', config.output)
-    assert cancelled
-    assert generation.all_timed_out(config.output)
-
-
 async def test_cancel_is_not_retried_or_recorded_as_timeout(config, monkeypatch):
     prompt = AsyncMock(side_effect=asyncio.CancelledError)
     monkeypatch.setattr(generation, 'prompt_t', prompt)
@@ -64,13 +45,12 @@ async def test_cancel_is_not_retried_or_recorded_as_timeout(config, monkeypatch)
     assert not generation.all_timed_out(config.output)
 
 
-async def test_resume_respects_total_budget(config, monkeypatch):
+async def test_resume_gives_unfinished_sample_a_fresh_budget(config, monkeypatch):
     config.t_sample_retries = 0
     old = config.output / 'attempts/0/generation.json'
     old.parent.mkdir(parents=True)
     old.write_text('{"timed_out": true}')
-    prompt = AsyncMock()
+    prompt = AsyncMock(return_value=SimpleNamespace(exit_code=0))
     monkeypatch.setattr(generation, 'prompt_t', prompt)
-    with pytest.raises(RuntimeError, match='1 attempts exhausted'):
-        await generation.generate_t(config, 'advice', config.output)
-    prompt.assert_not_awaited()
+    assert (await generation.generate_t(config, 'advice', config.output)).parent.name == '1'
+    prompt.assert_awaited_once()

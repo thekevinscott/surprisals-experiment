@@ -105,13 +105,17 @@ async def check_run(args, recorded=None) -> int:
             print(f"sample {sample} skipped (not all-timeout)", flush=True)
             return
         attempt = final_attempt(sample)
-        if attempt and (attempt / "tests.json").exists():
-            print(f"sample {sample} skipped", flush=True)
-            return
+        generation = attempt / "generation.json" if attempt else None
+        record = json.loads(generation.read_text()) if generation and generation.exists() else {}
+        completed = bool(record.get("work_limit")) or (
+            record.get("exit_code") == 0 and not record.get("failure_kind") and not record.get("timed_out"))
+        if completed and (attempt / "tests.json").exists():
+            if json.loads((attempt / "tests.json").read_text()).get("all_passed") is not None:
+                print(f"sample {sample} skipped", flush=True)
+                return
         try:
             async with pool:
-                generation = attempt / "generation.json" if attempt else None
-                if generation and generation.exists() and json.loads(generation.read_text()).get("exit_code", -1) != -1:
+                if completed:
                     source = attempt / "src"
                 else:
                     source = await generate_t(config, text, ts / str(sample), thinking=args.effort,
@@ -128,6 +132,13 @@ async def check_run(args, recorded=None) -> int:
         if sample in infrastructure_failures:
             return None
         attempt = final_attempt(sample)
+        generation = attempt / "generation.json" if attempt else None
+        record = json.loads(generation.read_text()) if generation and generation.exists() else {}
+        if not record.get("work_limit") and (
+            record.get("exit_code") != 0 or record.get("failure_kind") in ("docker", "provider")
+            or record.get("timed_out")
+        ):
+            return None
         tests = attempt / "tests.json" if attempt else None
         return json.loads(tests.read_text())["all_passed"] if tests and tests.exists() else None
 

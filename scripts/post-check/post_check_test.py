@@ -35,7 +35,7 @@ async def test_only_all_timeout_samples_are_retried(tmp_path, monkeypatch, folde
             attempt = ts / str(sample) / 'attempts' / str(number)
             attempt.mkdir(parents=True)
             (attempt / 'generation.json').write_text(json.dumps(record))
-        if sample in (1, 2):
+        if sample in (1, 2, 3):
             (attempt / 'tests.json').write_text(json.dumps({'all_passed': sample == 1}))
     old = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in ts.rglob('*.json')}
     monkeypatch.setattr(post_check, 'dotenv_values', lambda *a, **kw: {'OPENROUTER_API_KEY': 'test'})
@@ -120,3 +120,42 @@ async def test_cap_hit_is_false_without_retry_and_is_not_a_timeout_recovery_cand
     assert await post_check.check_run(args, recorded) == 0
     assert prompt.await_count == 1
     assert before == {path: path.read_bytes() for path in before}
+
+
+@pytest.mark.parametrize('kind', ['docker', 'provider'])
+async def test_infrastructure_exhaustion_is_null_and_rerunnable(tmp_path, monkeypatch, kind):
+    from surprisals_experiment.sdk.utils.infra_failure import DockerFailure, ProviderFailure
+
+    runs = tmp_path / 'experiments/surprisal/runs'
+    run = runs / 'original'
+    advice = run / 'advices/recorded'
+    advice.mkdir(parents=True)
+    (advice / 'advice.txt').write_text('Same advice')
+    config = Config(api_key='test', problem_dir=tmp_path/'problem', output=run,
+                    u_model='u', u_thinking='high', u_provider='u', t_model='t',
+                    t_provider='t', scorer_model='s', infra_retries=2)
+    (run/'settings.json').write_text(config.model_dump_json(exclude={'api_key'}))
+    monkeypatch.setattr(post_check, 'dotenv_values', lambda *a, **kw: {'OPENROUTER_API_KEY':'test'})
+    monkeypatch.setattr(post_check, 'find_dotenv', lambda **kw: '')
+    monkeypatch.setattr(post_check, 'QuestionDatabase', lambda *a: None)
+    monkeypatch.setattr(generation.asyncio, 'sleep', AsyncMock())
+    prompt = AsyncMock(side_effect=(DockerFailure if kind == 'docker' else ProviderFailure)('failed'))
+    monkeypatch.setattr(generation, 'prompt_t', prompt)
+    suite = AsyncMock()
+    monkeypatch.setattr(post_check, 'run_test_suite', suite)
+    args = argparse.Namespace(runs=runs, source_run='original', effort='off', samples=1,
+        input='advice', folder='phase2', output=tmp_path/'summary', retry_timeouts=False)
+    metadata = {'advice':'advices/recorded'}
+    assert await post_check.check_run(args, metadata) == 75
+    assert prompt.await_count == (3 if kind == 'docker' else 10)
+    suite.assert_not_awaited()
+    assert json.loads((args.output/'summary.json').read_text())['all_passed'] == [None]
+    old = {p:p.read_bytes() for p in (advice/'phase2').rglob('generation.json')}
+    prompt.side_effect = None
+    prompt.return_value = SimpleNamespace(exit_code=0)
+    async def score(config, sources, problem):
+        (sources[0].parent/'tests.json').write_text('{"all_passed":true}')
+    suite.side_effect = score
+    assert await post_check.check_run(args, metadata) == 0
+    assert json.loads((args.output/'summary.json').read_text())['all_passed'] == [True]
+    assert all(p.read_bytes() == content for p,content in old.items())

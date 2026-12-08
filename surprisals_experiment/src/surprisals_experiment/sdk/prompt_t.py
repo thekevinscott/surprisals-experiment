@@ -38,7 +38,7 @@ async def prompt_t(
     with TemporaryDirectory() as directory:
         advice_dir = Path(directory)
         (advice_dir / "advice.md").write_bytes(advice.encode("utf-8"))
-        return await botbox_run(
+        result = await botbox_run(
             agent,
             agent.command(),
             dockerfile=Path(__file__).parents[1] / "docker/Dockerfile.t",
@@ -46,4 +46,7 @@ async def prompt_t(
             workdir="/solution",
             output=logs,
             on_event=agent.receive,
+            timeout=config.t_sample_timeout,
         )
+        agent.check_finished(result.exit_code)
+        return result

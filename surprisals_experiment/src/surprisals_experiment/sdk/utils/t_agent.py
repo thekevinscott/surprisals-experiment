@@ -6,6 +6,7 @@ from pathlib import Path
 from collections.abc import Callable
 
 from .receive_event import receive_event
+from .infra_failure import ProviderFailure
 from .work_limit import TWorkLimitReached
 from surprisals_experiment.config import T_MAX_ASSISTANT_MESSAGES
 from .retrying_pi_agent import RetryingPiAgent
@@ -31,6 +32,7 @@ class TAgent(RetryingPiAgent):
         self.on_delta = on_delta
         self.thinking = thinking
         self.assistant_messages = 0
+        self.last_assistant = None
 
     def command(self) -> str:
         return (
@@ -55,9 +57,23 @@ class TAgent(RetryingPiAgent):
 
     def receive(self, event: dict) -> None:
         message = event.get("message", {})
+        if event["type"] == "message_end" and message.get("role") == "assistant":
+            self.last_assistant = message
+        if event["type"] == "agent_end":
+            for completed in event.get("messages", []):
+                if completed.get("role") == "assistant":
+                    self.last_assistant = completed
         if (event["type"] == "message_end" and message.get("role") == "assistant"
                 and message.get("stopReason") not in ("error", "aborted")):
             self.assistant_messages += 1
             if self.assistant_messages >= T_MAX_ASSISTANT_MESSAGES:
                 raise TWorkLimitReached(T_MAX_ASSISTANT_MESSAGES, self.assistant_messages)
         receive_event(event, on_delta=self.on_delta)
+
+    def check_finished(self, exit_code: int) -> None:
+        # JSON print mode can exit 0 after Pi exhausts its provider retries.
+        # Check only after exit/draining stdout, so recovered errors remain valid.
+        message = self.last_assistant or {}
+        if exit_code != 0 or message.get("stopReason") not in ("stop", "length"):
+            raise ProviderFailure(message.get("errorMessage") or
+                                  f"T did not finish: exit={exit_code}, stop={message.get('stopReason')}")

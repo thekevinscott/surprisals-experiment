@@ -66,6 +66,7 @@ async def test_failed_reply_retries_original_history(
 
 
 async def test_credential_proxy_startup_retries(config, execute_run_experiment):
+    config.infra_retries = 1
     first, second = f'{TURN}/ts/0/attempts/0', f'{TURN}/ts/0/attempts/1'
     world, pending = played(WINDOWS, {'Use a loop': {'score': 10}}, config=config)
     for state in world:
@@ -75,8 +76,9 @@ async def test_credential_proxy_startup_retries(config, execute_run_experiment):
     retried = State(T(build_error=RuntimeError('botbox credential proxy did not start:\n')), sent=BUILD,
                     files={path: value for path, value in built.files.items() if not path.startswith(second)})
     built.files = {path: value for path, value in built.files.items() if path.startswith(second)}
-    built.logs = [(f'{TURN}/ts/0', 'retry', 'T attempt 2/10 in 5s\n'), *built.logs]
-    built.files[f'{first}/generation.json'] = {'exit_code': -1, 'error': 'botbox credential proxy did not start:\n'}
+    built.logs = [(f'{TURN}/ts/0', 'retry', 'Docker retry 1/1 in 5s\n'), *built.logs]
+    built.files[f'{first}/generation.json'] = {'exit_code': -1, 'failure_kind': 'docker', 'docker_failure': 1,
+        'error': 'Docker setup failed: botbox credential proxy did not start:\n'}
     solution = config.output / second / 'src'
     world = [world[0], retried, *world[1:], Done(outcome=solution, files={**pending, 'result.json': {
         'success': True, 'attempts': 2, 'solution': str(solution)}})]
@@ -127,37 +129,46 @@ async def test_output_limit_next_turn_reports_failure_without_failed_content(con
         pass
 
 
-@pytest.mark.parametrize('t,failure', [
-    pytest.param(T(exit_code=-1), 'T infrastructure failed: botbox could not obtain an exit code', id='infrastructure'),
-    pytest.param(T(error=OSError('disk failure')), 'disk failure', id='disk-failure'),
+@pytest.mark.parametrize('t,failure,kind', [
+    pytest.param(T(exit_code=-1), 'Botbox did not return a container exit code', 'docker', id='infrastructure'),
+    pytest.param(T(error=OSError('disk failure')), 'disk failure', 'provider', id='disk-failure'),
 ])
 async def test_botbox_failure_retains_infrastructure_and_traceback_diagnostics(
-    config, execute_run_experiment, t, failure,
+    config, execute_run_experiment, t, failure, kind,
 ):
+    # Keep run-level restarts disabled; exercise only the sample's separate budgets.
+    config.t_sample_retries = 1
     world, pending = played([[(QUESTION, 'Use a loop', [])]], {'Use a loop': {'score': 10}}, config=config)
-    generation = lambda attempt: {f'{TURN}/ts/0/attempts/{attempt}/generation.json': {'exit_code': -1, 'error': failure}}
-    for retry in range(10):
+    count = 1 if kind == 'docker' else 2
+    counter = 'docker_failure' if kind == 'docker' else 'provider_attempt'
+    def generation(attempt):
+        return {f'{TURN}/ts/0/attempts/{attempt}/generation.json': {
+            'exit_code': -1, 'error': failure, 'failure_kind': kind, counter: attempt + 1}}
+    for retry in range(count):
         world.append(State(t, sent=t_sent(f'{TURN}/ts/0/attempts/{retry}', 'Use a loop'),
-                           logs=[(f'{TURN}/ts/0', 'retry', f'T attempt {retry + 1}/10 in {min(5 * 2 ** (retry - 1), 60)}s\n')]
-                           if retry else [],
+                           logs=[(f'{TURN}/ts/0', 'retry', 'T attempt 2/2 in 5s\n')] if retry else [],
                            files=generation(retry - 1) if retry else pending))
-    exhausted = 'T infrastructure failed: 10 attempts exhausted'
+    exhausted = f'T infrastructure failed: {count} ' + ('Docker failures exhausted' if kind == 'docker' else 'attempts exhausted')
     world.append(Done(outcome=RuntimeError(exhausted),
-                      files={**generation(9), f'{TURN}/error.txt': Traceback(exhausted)}))
+                      files={**generation(count-1), f'{TURN}/error.txt': Traceback(exhausted)}))
     async with execute_run_experiment(config, world):
         pass
 
 
-async def test_run_restarts_do_not_exceed_the_sample_attempt_budget(config, execute_run_experiment):
-    config = Config(**config.model_dump() | {'infra_retries': 3, 't_sample_retries': 0})
+async def test_run_restarts_give_unfinished_samples_a_fresh_budget(config, execute_run_experiment):
+    config = Config(**config.model_dump() | {'infra_retries': 1, 't_sample_retries': 0})
     world, pending = played([[(QUESTION, 'Use a loop', [])]], {'Use a loop': {'score': 10}}, config=config)
+    exhausted = 'T infrastructure failed: 1 attempts exhausted'
+    def generation(number):
+        return {f'{TURN}/ts/0/attempts/{number}/generation.json': {
+            'exit_code': -1, 'failure_kind': 'provider', 'provider_attempt': 1, 'error': 'disk failure'}}
     world.append(State(T(error=OSError('disk failure')), sent=t_sent(f'{TURN}/ts/0/attempts/0', 'Use a loop'),
                        files=pending))
-    exhausted = 'T infrastructure failed: 1 attempts exhausted'
+    world.append(State(T(error=OSError('disk failure')), sent=t_sent(f'{TURN}/ts/0/attempts/1', 'Use a loop'),
+                       logs=[('run', 'retry', f'Run 1/1 in 60s: {exhausted}\n')],
+                       files={**generation(0), f'{TURN}/error.txt': Traceback(exhausted)}))
     world.append(Done(outcome=RuntimeError(exhausted),
-                      logs=[('run', 'retry', f'Run {retry}/3 in 60s: {exhausted}\n') for retry in range(1, 4)],
-                      files={f'{TURN}/ts/0/attempts/0/generation.json': {'exit_code': -1, 'error': 'disk failure'},
-                             f'{TURN}/error.txt': Traceback(exhausted)}))
+                      files=generation(1)))
     async with execute_run_experiment(config, world):
         pass
     assert not (config.output / 'result.json').exists()
