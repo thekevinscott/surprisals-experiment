@@ -1,8 +1,4 @@
-WITH exhausted AS (
-  SELECT turn_id, count(*) AS samples FROM (
-    SELECT turn_id FROM t_attempts WHERE timed_out GROUP BY turn_id, sample HAVING count(*) >= :timeouts
-  ) GROUP BY turn_id
-), completed AS (
+WITH completed AS (
   SELECT * FROM evaluated_turns
   WHERE samples = :samples AND score IS NOT NULL
 ), best AS (
@@ -16,5 +12,4 @@ SELECT (SELECT score FROM best) AS score,
         JOIN turn_advice ON turn_advice.turn_id = turns.id
         JOIN advices ON advices.id = turn_advice.advice_id AND advices.score IS NOT NULL
         LEFT JOIN evaluated_turns ON evaluated_turns.id = turns.id
-        LEFT JOIN exhausted ON exhausted.turn_id = turns.id
-        WHERE coalesce(evaluated_turns.samples, 0) + coalesce(exhausted.samples, 0) >= :samples) AS attempts
+        WHERE coalesce(evaluated_turns.samples, 0) >= :samples) AS attempts

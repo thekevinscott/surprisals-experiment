@@ -45,7 +45,10 @@ class ExperimentDatabase(Database):
             return [{"turn_id": str(relative(path).parent), "advice_id": metadata["advice"]}]
 
         def generation(path):
-            if json.loads(Path(path).read_text()).get("exit_code", -1) == -1:
+            record = json.loads(Path(path).read_text())
+            if not record.get("work_limit") and (
+                record.get("exit_code") != 0 or record.get("failure_kind") in ("docker", "provider")
+            ):
                 return []
             t = relative(path).parent.parent.parent
             return [{"id": str(t), "turn_id": str(t.parent.parent), "position": int(t.name)}]

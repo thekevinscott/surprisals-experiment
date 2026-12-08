@@ -168,6 +168,7 @@ class MockLLM(MockWorld):
                 return 'fake'
 
             async def run(self, command, *, mounts, workdir, output):
+                await self.build()  # Real Botbox.run builds internally.
                 mounted = {target: Path(source) for source, target, _ in mounts}
                 index, t = await llm.answer(T, {**self.sent, 'command': command, 'mounts': {
                     target: (llm.relative(source) if Path(source).is_relative_to(llm.output)
@@ -176,6 +177,7 @@ class MockLLM(MockWorld):
                 await asyncio.sleep(t.seconds)
                 stdout = Path(output) / 'stdout.txt'
                 stdout.parent.mkdir(parents=True, exist_ok=True)
+                llm.followers[stdout]({'type':'session'})
                 if t.thinking is not None:
                     llm.say(stdout, 'thinking_delta', t.thinking)
                 for name, content in t.files.items():
@@ -194,6 +196,8 @@ class MockLLM(MockWorld):
                     raise t.error
                 if t.hang:
                     await asyncio.Future()
+                llm.followers[stdout]({'type':'message_end', 'message':{
+                    'role':'assistant', 'stopReason':'stop'}})
                 return RunResult(exit_code=t.exit_code)
 
         return Botbox

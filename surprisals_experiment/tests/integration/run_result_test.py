@@ -44,14 +44,15 @@ def describe_run_result():
     async def it_does_not_count_missing_evaluations_as_failed_ts(config, execute_run_experiment):
         [asked], pending = played([[(QUESTION, 'ok', [])]], {'ok': {'score': 2}}, config=config)
         error = RuntimeError('provider unavailable')
-        retries = [[]] + [[(f'{TURN}/ts/0', 'retry', f'T {attempt}/8 in {wait}s: provider unavailable\n')]
-                          for attempt, wait in enumerate([10, 20, 30, 60, 180, 300, 1200, 1800], 1)]
-        failure = 'T sample failed: provider unavailable; 8 retries exhausted'
+        retries = [[]] + [[(f'{TURN}/ts/0', 'retry', f'T attempt {attempt + 1}/10 in {wait}s\n')]
+                          for attempt, wait in enumerate([5, 10, 20, 40, 60, 60, 60, 60, 60], 1)]
+        failure = 'T infrastructure failed: 10 attempts exhausted'
         world = [
             asked,
             *[State(T(error=error), sent=t_sent(f'{TURN}/ts/0/attempts/{attempt}', 'ok'), logs=retries[attempt],
-                    files=None if attempt else pending) for attempt in range(9)],
-            Done(outcome=RuntimeError(failure), files={f'{TURN}/error.txt': Containing(failure)}),
+                    files={f'{TURN}/ts/0/attempts/{attempt - 1}/generation.json': {'exit_code': -1, 'failure_kind': 'provider', 'provider_attempt': attempt, 'error': 'provider unavailable'}} if attempt else pending) for attempt in range(10)],
+            Done(outcome=RuntimeError(failure), files={f'{TURN}/error.txt': Containing(failure),
+                                                     f'{TURN}/ts/0/attempts/9/generation.json': {'exit_code': -1, 'failure_kind': 'provider', 'provider_attempt': 10, 'error': 'provider unavailable'}}),
         ]
         async with execute_run_experiment(config, world):
             pass
