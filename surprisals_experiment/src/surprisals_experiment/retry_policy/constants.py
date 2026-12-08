@@ -8,5 +8,5 @@ PI_RETRIES = 60
 PI_BASE_DELAY_MS = 5000
 PI_MAX_DELAY_MS = 60000
 
-# 3.25 times the longest completed Phase 2 transcript gap (830.329 s).
-PI_HTTP_IDLE_TIMEOUT_MS = 2_700_000
+# T streams replies; transcript gaps include active reasoning, not wire silence.
+PI_HTTP_IDLE_TIMEOUT_MS = 300_000

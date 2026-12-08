@@ -28,7 +28,16 @@ def test_native_idle_timeout_and_pi_retries_are_staged():
     agent.stage_auth(home)
     content, _ = home.files['.pi/agent/settings.json']
     settings = json.loads(content)
-    assert settings['httpIdleTimeoutMs'] == 2_700_000
+    assert settings['httpIdleTimeoutMs'] == 300_000
     assert settings['retry']['maxRetries'] == 60
     assert settings['retry']['baseDelayMs'] == 5000
     assert settings['retry']['maxAgentDelayMs'] == 60000
+
+
+def test_data_event_timeout_extension_is_staged():
+    agent = TAgent("openrouter", "m", route="r", api_key="key", instructions="", on_delta=None)
+    home = HomeFiles()
+    agent.stage_auth(home)
+    content, _ = home.files[".pi/agent/extensions/provider-idle.js"]
+    assert b"streamWithDataTimeout" in content
+    assert b"idleMs = 300_000" in content

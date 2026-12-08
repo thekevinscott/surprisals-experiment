@@ -2,6 +2,7 @@
 
 import json
 import shlex
+from pathlib import Path
 from collections.abc import Callable
 
 from .receive_event import receive_event
@@ -46,6 +47,8 @@ class TAgent(RetryingPiAgent):
             "openRouterRouting": {"only": [self.route], "allow_fallbacks": False}
         }
         home.write(MODELS, json.dumps(models))
+        home.write(".pi/agent/extensions/provider-idle.js",
+                   Path(__file__).with_name("provider_idle.js").read_text())
 
     def receive(self, event: dict) -> None:
         receive_event(event, on_delta=self.on_delta)
