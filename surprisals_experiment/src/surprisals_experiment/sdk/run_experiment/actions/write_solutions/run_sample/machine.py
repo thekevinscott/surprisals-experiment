@@ -9,8 +9,7 @@ QUERIES = Path(__file__).parent
 
 
 async def state(run: Run, sample: Sample) -> str:
-    timeouts = sample.turn.config.t_sample_retries + 1
-    row, = await run.database.query(QUERIES / "solution_missing.sql", **sample.params, timeouts=timeouts)
+    row, = await run.database.query(QUERIES / "solution_missing.sql", **sample.params)
     if row["missing"]:
         return "solution_missing"
     row, = await run.database.query(QUERIES / "untested.sql", **sample.params)

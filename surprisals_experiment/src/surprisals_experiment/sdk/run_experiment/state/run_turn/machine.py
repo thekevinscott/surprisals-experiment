@@ -11,7 +11,6 @@ STATE = Path(__file__).with_name("state.sql")
 async def state(run: Run, turn: Turn) -> str:
     row, = await run.database.query(
         STATE, **turn.params, samples=turn.config.t_samples,
-        timeouts=turn.config.t_sample_retries + 1,
     )
     # Cached scores (including a restart after scoring) still need their message.
     if row["state"] in ("solutions_missing", "turn_done") and run.u_chat is not None:

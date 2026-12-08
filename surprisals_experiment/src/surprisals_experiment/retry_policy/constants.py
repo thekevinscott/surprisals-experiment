@@ -7,3 +7,6 @@ DELAYS = tuple(end - start for start, end in pairwise((0, *RETRY_AT_SECONDS)))
 PI_RETRIES = 60
 PI_BASE_DELAY_MS = 5000
 PI_MAX_DELAY_MS = 60000
+
+# 3.25 times the longest completed Phase 2 transcript gap (830.329 s).
+PI_HTTP_IDLE_TIMEOUT_MS = 2_700_000

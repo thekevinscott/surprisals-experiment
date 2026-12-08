@@ -1,0 +1,87 @@
+"""Timeout recovery uses recorded advice and leaves every other sample alone."""
+
+import argparse
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+import post_check
+import surprisals_experiment.sdk.utils.generate_t as generation
+from surprisals_experiment.config import Config
+
+
+@pytest.mark.parametrize('folder', ['phase2', 'post-check'])
+@pytest.mark.parametrize('timeout', [False, True])
+async def test_only_all_timeout_samples_are_retried(tmp_path, monkeypatch, folder, timeout):
+    runs = tmp_path / 'experiments/surprisal/runs'
+    run = runs / 'original'
+    run.mkdir(parents=True)
+    config = Config(api_key='test', problem_dir=tmp_path / 'problem', output=run,
+                    u_model='u', u_thinking='high', u_provider='u', t_model='t',
+                    t_provider='t', scorer_model='s')
+    (run / 'settings.json').write_text(config.model_dump_json(exclude={'api_key'}))
+    advice = run / 'advices/recorded'
+    advice.mkdir(parents=True)
+    (advice / 'advice.txt').write_text('Original advice, not the latest best.')
+    ts = advice / folder / 'medium/ts'
+    for sample, records in enumerate([
+        [{'timed_out': True}] * 4,
+        [{'exit_code': 0}],
+        [{'exit_code': 0}],
+        [{'timed_out': True}, {'exit_code': -1}],
+    ]):
+        for number, record in enumerate(records):
+            attempt = ts / str(sample) / 'attempts' / str(number)
+            attempt.mkdir(parents=True)
+            (attempt / 'generation.json').write_text(json.dumps(record))
+        if sample in (1, 2):
+            (attempt / 'tests.json').write_text(json.dumps({'all_passed': sample == 1}))
+    old = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in ts.rglob('*.json')}
+    monkeypatch.setattr(post_check, 'dotenv_values', lambda *a, **kw: {'OPENROUTER_API_KEY': 'test'})
+    monkeypatch.setattr(post_check, 'find_dotenv', lambda **kw: '')
+    monkeypatch.setattr(post_check, 'QuestionDatabase', lambda *a: None)
+    monkeypatch.setattr(generation.asyncio, 'sleep', AsyncMock())
+    prompt = AsyncMock(side_effect=TimeoutError if timeout else None,
+                       return_value=SimpleNamespace(exit_code=0))
+    monkeypatch.setattr(generation, 'prompt_t', prompt)
+
+    async def test_suite(config, sources, problem):
+        for source in sources:
+            (source.parent / 'tests.json').write_text('{"all_passed": true}')
+
+    monkeypatch.setattr(post_check, 'run_test_suite', test_suite)
+    recorded = {'source_run': 'original', 'advice': 'advices/recorded', 'effort': 'medium',
+                'all_passed': [False, True, False, None], 'passed': 1}
+    args = argparse.Namespace(runs=runs, source_run='original', effort='medium', samples=4,
+                              input='advice', folder=folder, output=tmp_path / 'summary', retry_timeouts=True)
+    assert await post_check.check_run(args, recorded) == 75  # mixed infra sample remains unfinished
+    assert prompt.await_count == (10 if timeout else 1)
+    assert all(call.args[1] == 'Original advice, not the latest best.' for call in prompt.await_args_list)
+    assert prompt.await_args_list[0].kwargs['logs'] == ts / '0/attempts/4'
+    assert all(call.args[0].t_sample_retries == 9 and call.args[0].t_sample_timeout == 10800
+               for call in prompt.await_args_list)
+    assert old == {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in old}
+    summary = json.loads((args.output / 'summary.json').read_text())
+    assert summary['all_passed'] == [None if timeout else True, True, False, None]
+    assert summary['advice'] == recorded['advice']
+    assert summary['passed'] == (1 if timeout else 2)
+
+
+async def test_bulk_retry_reads_each_summary_metadata(tmp_path, monkeypatch):
+    recorded = {'source_run': 'source', 'advice': 'advices/original', 'effort': 'off',
+                'all_passed': [False] * 3, 'passed': 0}
+    for cell in ('a', 'b'):
+        path = tmp_path / cell
+        path.mkdir()
+        (path / 'summary.json').write_text(json.dumps(recorded))
+    check = AsyncMock(side_effect=[75, 0])
+    monkeypatch.setattr(post_check, 'check_run', check)
+    monkeypatch.setattr(post_check.sys, 'argv', ['post_check.py', '--retry-timeouts', '--folder', 'phase2',
+                                              '--output', str(tmp_path)])
+    assert await post_check.main() == 75
+    assert check.await_count == 2
+    for call in check.await_args_list:
+        args, metadata = call.args
+        assert metadata == recorded
+        assert (args.source_run, args.effort, args.samples, args.folder) == ('source', 'off', 3, 'phase2')

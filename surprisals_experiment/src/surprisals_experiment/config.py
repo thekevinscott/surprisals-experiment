@@ -19,8 +19,8 @@ T_PROVIDERS = {"openai/gpt-oss-120b": "coreweave/fp4", "xiaomi/mimo-v2.6-pro": "
 CAP_STRATEGY = "characters"
 T_SAMPLES = 5
 T_POOL_SIZE = 3
-T_SAMPLE_TIMEOUT = 900
-T_SAMPLE_RETRIES = 3
+T_SAMPLE_TIMEOUT = 10800
+T_SAMPLE_RETRIES = 9
 INFRA_RETRIES = 3
 WINDOW_FORKS = 4
 FORK_TURNS = 10
@@ -31,7 +31,7 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 T_PI_PROVIDER = "openrouter"
 TEST_TIMEOUT_SECONDS = 5
 TEST_MEMORY_BYTES = 512 << 20
-RESTART_OVERRIDES = {"api_key", "problem_dir", "output", "scorer_base_url", "t_pool_size", "t_sample_timeout"}
+RESTART_OVERRIDES = {"api_key", "problem_dir", "output", "scorer_base_url", "t_pool_size", "t_sample_timeout", "t_sample_retries"}
 
 
 class Config(BaseModel):

@@ -20,3 +20,15 @@ def test_openrouter_routing_pins_route():
 def test_t_can_read_and_write_but_not_run_bash():
     agent = TAgent('openrouter', 'm', route='r', api_key='key', instructions='', on_delta=None)
     assert ' --tools read,write ' in agent.command() + ' '
+
+
+def test_native_idle_timeout_and_pi_retries_are_staged():
+    agent = TAgent('openrouter', 'm', route='r', api_key='key', instructions='', on_delta=None)
+    home = HomeFiles()
+    agent.stage_auth(home)
+    content, _ = home.files['.pi/agent/settings.json']
+    settings = json.loads(content)
+    assert settings['httpIdleTimeoutMs'] == 2_700_000
+    assert settings['retry']['maxRetries'] == 60
+    assert settings['retry']['baseDelayMs'] == 5000
+    assert settings['retry']['maxAgentDelayMs'] == 60000
