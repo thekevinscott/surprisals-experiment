@@ -68,7 +68,8 @@ async def test_only_all_timeout_samples_are_retried(tmp_path, monkeypatch, folde
     assert summary['passed'] == (1 if timeout else 2)
 
 
-async def test_bulk_retry_reads_each_summary_metadata(tmp_path, monkeypatch):
+@pytest.mark.parametrize('flag', ['--retry-infra', '--retry-timeouts'])
+async def test_bulk_retry_reads_each_summary_metadata(tmp_path, monkeypatch, flag):
     recorded = {'source_run': 'source', 'advice': 'advices/original', 'effort': 'off',
                 'all_passed': [False] * 3, 'passed': 0}
     for cell in ('a', 'b'):
@@ -77,7 +78,7 @@ async def test_bulk_retry_reads_each_summary_metadata(tmp_path, monkeypatch):
         (path / 'summary.json').write_text(json.dumps(recorded))
     check = AsyncMock(side_effect=[75, 0])
     monkeypatch.setattr(post_check, 'check_run', check)
-    monkeypatch.setattr(post_check.sys, 'argv', ['post_check.py', '--retry-timeouts', '--folder', 'phase2',
+    monkeypatch.setattr(post_check.sys, 'argv', ['post_check.py', flag, '--folder', 'phase2',
                                               '--output', str(tmp_path)])
     assert await post_check.main() == 75
     assert check.await_count == 2
@@ -159,3 +160,40 @@ async def test_infrastructure_exhaustion_is_null_and_rerunnable(tmp_path, monkey
     assert await post_check.check_run(args, metadata) == 0
     assert json.loads((args.output/'summary.json').read_text())['all_passed'] == [True]
     assert all(p.read_bytes() == content for p,content in old.items())
+
+
+@pytest.mark.parametrize('timeout', [False, True])
+async def test_recovery_appends_after_historical_exit_zero_provider_failure(tmp_path, monkeypatch, timeout):
+    runs = tmp_path/'experiments/surprisal/runs'
+    run = runs/'original'
+    advice = run/'advices/recorded'
+    advice.mkdir(parents=True)
+    (advice/'advice.txt').write_text('Preserved advice')
+    config = Config(api_key='test', problem_dir=tmp_path/'problem', output=run,
+        u_model='u', u_thinking='high', u_provider='u', t_model='t', t_provider='t', scorer_model='s')
+    (run/'settings.json').write_text(config.model_dump_json(exclude={'api_key'}))
+    old = advice/'phase2/off/ts/0/attempts/3'
+    (old/'transcripts').mkdir(parents=True)
+    (old/'generation.json').write_text('{"exit_code":0}')
+    (old/'tests.json').write_text('{"all_passed":false}')
+    (old/'transcripts/session.jsonl').write_text('{"message":{"role":"assistant","stopReason":"error","errorMessage":"402 in_flight_budget_exhausted"}}\n')
+    before = {p:(p.read_bytes(),p.stat().st_mtime_ns) for p in old.rglob('*') if p.is_file()}
+    monkeypatch.setattr(post_check, 'dotenv_values', lambda *a, **kw: {'OPENROUTER_API_KEY':'test'})
+    monkeypatch.setattr(post_check, 'find_dotenv', lambda **kw: '')
+    monkeypatch.setattr(post_check, 'QuestionDatabase', lambda *a: None)
+    monkeypatch.setattr(generation.asyncio, 'sleep', AsyncMock())
+    prompt = AsyncMock(side_effect=TimeoutError if timeout else None, return_value=SimpleNamespace(exit_code=0))
+    monkeypatch.setattr(generation, 'prompt_t', prompt)
+    async def score(config, sources, problem):
+        (sources[0].parent/'tests.json').write_text('{"all_passed":true}')
+    suite = AsyncMock(side_effect=score)
+    monkeypatch.setattr(post_check, 'run_test_suite', suite)
+    args = argparse.Namespace(runs=runs, source_run='original', effort='off', samples=1,
+        input='advice', folder='phase2', output=tmp_path/'summary', retry_timeouts=True)
+    assert await post_check.check_run(args, {'advice':'advices/recorded'}) == (75 if timeout else 0)
+    assert prompt.await_count == (10 if timeout else 1)
+    assert prompt.await_args_list[0].kwargs['logs'] == old.parent/'4'
+    assert prompt.await_args_list[0].args[1] == 'Preserved advice'
+    assert json.loads((args.output/'summary.json').read_text())['all_passed'] == [None if timeout else True]
+    assert before == {p:(p.read_bytes(),p.stat().st_mtime_ns) for p in before}
+    assert suite.await_count == (0 if timeout else 1)

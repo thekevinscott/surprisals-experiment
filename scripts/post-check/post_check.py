@@ -12,7 +12,8 @@ from dotenv import dotenv_values, find_dotenv
 from run_database import ExperimentDatabase, QuestionDatabase
 
 from surprisals_experiment.config import Config, T_SAMPLE_RETRIES, T_SAMPLE_TIMEOUT
-from surprisals_experiment.sdk.utils.generate_t import all_timed_out, attempt_paths, generate_t
+from surprisals_experiment.sdk.utils.generate_t import attempt_paths, generate_t
+from surprisals_experiment.sdk.utils.retry_infra import recovery_reason
 from surprisals_experiment.sdk.run import Run
 from surprisals_experiment.sdk.run_experiment.actions.write_result import read_progress
 from surprisals_experiment.sdk.run_test_suite import run_test_suite
@@ -35,14 +36,15 @@ async def main() -> int:
     parser.add_argument("--folder", default="post-check", help="Advice sample folder")
     parser.add_argument("--output", type=Path, required=True, help="Directory for summary.json")
     parser.add_argument("--runs", type=Path, default=RUNS, help="Source runs directory")
-    parser.add_argument("--retry-timeouts", action="store_true", help="Retry only all-timeout samples from existing summaries under --output, preserving their advice")
+    parser.add_argument("--retry-infra", "--retry-timeouts", dest="retry_timeouts", action="store_true",
+                        help="Append recovery attempts for all-timeout or terminal infrastructure samples in existing summaries")
     args = parser.parse_args()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
 
     if args.retry_timeouts:
         summaries = sorted(args.output.rglob("summary.json"))
         if not summaries:
-            parser.error("--retry-timeouts requires existing summary.json files under --output")
+            parser.error("--retry-infra requires existing summary.json files under --output")
         status = 0
         for path in summaries:
             recorded = json.loads(path.read_text())
@@ -54,7 +56,7 @@ async def main() -> int:
             status = max(status, await check_run(retry_args, recorded))
         return status
     if args.source_run is None or args.effort is None:
-        parser.error("--source-run and --effort are required unless --retry-timeouts is set")
+        parser.error("--source-run and --effort are required unless --retry-infra is set")
     return await check_run(args)
 
 
@@ -101,21 +103,22 @@ async def check_run(args, recorded=None) -> int:
     infrastructure_failures = set()
 
     async def run_sample(sample: int) -> None:
-        if args.retry_timeouts and not all_timed_out(ts / str(sample)):
-            print(f"sample {sample} skipped (not all-timeout)", flush=True)
+        recover = recovery_reason(ts / str(sample)) if args.retry_timeouts else None
+        if args.retry_timeouts and not recover:
+            print(f"sample {sample} skipped (not infrastructure)", flush=True)
             return
         attempt = final_attempt(sample)
         generation = attempt / "generation.json" if attempt else None
         record = json.loads(generation.read_text()) if generation and generation.exists() else {}
         completed = bool(record.get("work_limit")) or (
             record.get("exit_code") == 0 and not record.get("failure_kind") and not record.get("timed_out"))
-        if completed and (attempt / "tests.json").exists():
+        if completed and not recover and (attempt / "tests.json").exists():
             if json.loads((attempt / "tests.json").read_text()).get("all_passed") is not None:
                 print(f"sample {sample} skipped", flush=True)
                 return
         try:
             async with pool:
-                if completed:
+                if completed and not recover:
                     source = attempt / "src"
                 else:
                     source = await generate_t(config, text, ts / str(sample), thinking=args.effort,

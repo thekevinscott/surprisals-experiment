@@ -6,7 +6,7 @@ from pathlib import Path
 from collections.abc import Callable
 
 from .receive_event import receive_event
-from .infra_failure import ProviderFailure
+from .t_outcome import check_finished
 from .work_limit import TWorkLimitReached
 from surprisals_experiment.config import T_MAX_ASSISTANT_MESSAGES
 from .retrying_pi_agent import RetryingPiAgent
@@ -73,7 +73,4 @@ class TAgent(RetryingPiAgent):
     def check_finished(self, exit_code: int) -> None:
         # JSON print mode can exit 0 after Pi exhausts its provider retries.
         # Check only after exit/draining stdout, so recovered errors remain valid.
-        message = self.last_assistant or {}
-        if exit_code != 0 or message.get("stopReason") not in ("stop", "length"):
-            raise ProviderFailure(message.get("errorMessage") or
-                                  f"T did not finish: exit={exit_code}, stop={message.get('stopReason')}")
+        check_finished(exit_code, self.last_assistant)
