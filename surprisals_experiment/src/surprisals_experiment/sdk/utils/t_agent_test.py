@@ -41,3 +41,18 @@ def test_data_event_timeout_extension_is_staged():
     content, _ = home.files[".pi/agent/extensions/provider-idle.js"]
     assert b"streamWithDataTimeout" in content
     assert b"idleMs = 300_000" in content
+
+
+def test_work_cap_counts_assistant_completions_not_provider_errors(monkeypatch):
+    import pytest
+    import surprisals_experiment.sdk.utils.t_agent as module
+    from surprisals_experiment.sdk.utils.work_limit import TWorkLimitReached
+
+    monkeypatch.setattr(module, 'T_MAX_ASSISTANT_MESSAGES', 2)
+    agent = TAgent('openrouter', 'm', route='r', api_key='key', instructions='', on_delta=None)
+    for role, reason in [('toolResult', 'stop'), ('assistant', 'error'), ('assistant', 'aborted')]:
+        agent.receive({'type': 'message_end', 'message': {'role': role, 'stopReason': reason}})
+    agent.receive({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'toolUse'}})
+    with pytest.raises(TWorkLimitReached) as caught:
+        agent.receive({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'stop'}})
+    assert caught.value.limit == caught.value.observed == 2

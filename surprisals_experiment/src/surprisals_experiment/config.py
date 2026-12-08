@@ -21,6 +21,8 @@ T_SAMPLES = 5
 T_POOL_SIZE = 3
 T_SAMPLE_TIMEOUT = 10800
 T_SAMPLE_RETRIES = 9
+# Three times the largest completed Phase 2 attempt (272 assistant messages).
+T_MAX_ASSISTANT_MESSAGES = 816
 INFRA_RETRIES = 3
 WINDOW_FORKS = 4
 FORK_TURNS = 10

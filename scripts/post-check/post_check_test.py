@@ -85,3 +85,38 @@ async def test_bulk_retry_reads_each_summary_metadata(tmp_path, monkeypatch):
         args, metadata = call.args
         assert metadata == recorded
         assert (args.source_run, args.effort, args.samples, args.folder) == ('source', 'off', 3, 'phase2')
+
+
+async def test_cap_hit_is_false_without_retry_and_is_not_a_timeout_recovery_candidate(tmp_path, monkeypatch):
+    from surprisals_experiment.sdk.utils.work_limit import TWorkLimitReached
+
+    runs = tmp_path / 'experiments/surprisal/runs'
+    run = runs / 'original'
+    advice = run / 'advices/recorded'
+    advice.mkdir(parents=True)
+    (advice / 'advice.txt').write_text('Original advice')
+    problem = tmp_path / 'problem'
+    problem.mkdir()
+    (problem / 'question.txt').write_text('Double the input')
+    (problem / 'input_output.json').write_text('{"inputs":["3\\n"],"outputs":["6\\n"]}')
+    config = Config(api_key='test', problem_dir=problem, output=run, u_model='u', u_thinking='high',
+                    u_provider='u', t_model='t', t_provider='t', scorer_model='s')
+    (run / 'settings.json').write_text(config.model_dump_json(exclude={'api_key'}))
+    monkeypatch.setattr(post_check, 'dotenv_values', lambda *a, **kw: {'OPENROUTER_API_KEY': 'test'})
+    monkeypatch.setattr(post_check, 'find_dotenv', lambda **kw: '')
+    prompt = AsyncMock(side_effect=TWorkLimitReached(816, 816))
+    monkeypatch.setattr(generation, 'prompt_t', prompt)
+    recorded = {'source_run':'original', 'advice':'advices/recorded', 'effort':'off',
+                'all_passed':[None], 'passed':0}
+    args = argparse.Namespace(runs=runs, source_run='original', effort='off', samples=1,
+                              input='advice', folder='phase2', output=tmp_path / 'summary', retry_timeouts=False)
+    assert await post_check.check_run(args, recorded) == 0
+    assert prompt.await_count == 1
+    assert json.loads((args.output / 'summary.json').read_text())['all_passed'] == [False]
+    attempt = advice / 'phase2/off/ts/0/attempts/0'
+    assert json.loads((attempt / 'generation.json').read_text())['work_limit']['limit'] == 816
+    before = {path: path.read_bytes() for path in attempt.rglob('*') if path.is_file()}
+    args.retry_timeouts = True
+    assert await post_check.check_run(args, recorded) == 0
+    assert prompt.await_count == 1
+    assert before == {path: path.read_bytes() for path in before}

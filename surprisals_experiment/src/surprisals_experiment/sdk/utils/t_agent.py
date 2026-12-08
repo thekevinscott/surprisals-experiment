@@ -6,6 +6,8 @@ from pathlib import Path
 from collections.abc import Callable
 
 from .receive_event import receive_event
+from .work_limit import TWorkLimitReached
+from surprisals_experiment.config import T_MAX_ASSISTANT_MESSAGES
 from .retrying_pi_agent import RetryingPiAgent
 
 MODELS = ".pi/agent/models.json"
@@ -28,6 +30,7 @@ class TAgent(RetryingPiAgent):
         self.instructions = instructions
         self.on_delta = on_delta
         self.thinking = thinking
+        self.assistant_messages = 0
 
     def command(self) -> str:
         return (
@@ -51,4 +54,10 @@ class TAgent(RetryingPiAgent):
                    Path(__file__).with_name("provider_idle.js").read_text())
 
     def receive(self, event: dict) -> None:
+        message = event.get("message", {})
+        if (event["type"] == "message_end" and message.get("role") == "assistant"
+                and message.get("stopReason") not in ("error", "aborted")):
+            self.assistant_messages += 1
+            if self.assistant_messages >= T_MAX_ASSISTANT_MESSAGES:
+                raise TWorkLimitReached(T_MAX_ASSISTANT_MESSAGES, self.assistant_messages)
         receive_event(event, on_delta=self.on_delta)

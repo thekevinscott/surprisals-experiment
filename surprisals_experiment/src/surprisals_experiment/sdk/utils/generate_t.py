@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..prompt_t import prompt_t
 from .write import write
+from .work_limit import TWorkLimitReached
 
 
 def attempt_paths(output: Path) -> list[Path]:
@@ -44,6 +45,12 @@ async def generate_t(config, advice: str, output: Path, *, on_delta=None, thinki
             write(attempt / "generation.json", json.dumps({"exit_code": result.exit_code}, indent=2) + "\n")
             if result.exit_code == -1:
                 raise RuntimeError("T infrastructure failed: botbox could not obtain an exit code")
+            return source
+        except TWorkLimitReached as exc:
+            write(attempt / "generation.json", json.dumps({
+                "exit_code": 1,
+                "work_limit": {"kind": "assistant_messages", "limit": exc.limit, "observed": exc.observed},
+            }, indent=2) + "\n")
             return source
         except TimeoutError as exc:
             error = exc
