@@ -1,11 +1,12 @@
 <script setup>
-import {onMounted, onUnmounted, ref} from 'vue'
+import {computed, onMounted, onUnmounted, ref} from 'vue'
 import {pageReady} from '../../composables/pageScroll.js'
 import {queryJson} from '../../utils/query-json.js'
 import ScreenRun from './ScreenRun.vue'
 import StepsBackChart from './StepsBackChart.vue'
 import WalkbackCostChart from './WalkbackCostChart.vue'
 const data = ref(null), error = ref('')
+const costs = computed(() => data.value ? [...data.value.walkback_cost, ...(data.value.walkback_density_cost ? [data.value.walkback_density_cost] : [])] : [])
 const controller = new AbortController()
 onUnmounted(() => controller.abort())
 onMounted(async () => {
@@ -17,8 +18,8 @@ onMounted(async () => {
 <template>
   <section aria-label="Phase 1 screen">
     <StepsBackChart v-if="data" :data="data.steps_back" />
-    <WalkbackCostChart v-if="data" :data="data.walkback_cost" />
-    <WalkbackCostChart v-if="data" :data="[...data.walkback_cost, ...(data.walkback_length_cost ? [data.walkback_length_cost] : [])]" absolute />
+    <WalkbackCostChart v-if="data" :data="costs" />
+    <WalkbackCostChart v-if="data" :data="costs" absolute />
     <h2>Phase 1 screen</h2>
     <p>20 fresh T samples · medium thinking · PASS requires at least 18/20 and no unfinished samples.</p>
     <p class="snapshot-note">Snapshot: new completions appear after refreshing the viewer data.</p>

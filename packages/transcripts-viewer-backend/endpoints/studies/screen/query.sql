@@ -87,18 +87,25 @@ WITH RECURSIVE documents AS MATERIALIZED (
       'final', final_score, 'accepted', accepted_score, 'percent', percent, 'absolute', absolute,
       'final_advice', final_advice, 'accepted_advice', accepted_advice) ORDER BY run_id) AS points
   FROM score_costs GROUP BY arm
-), length_costs AS (
-  SELECT *, length(final_advice) AS final_chars, length(accepted_advice) AS accepted_chars
+), densities AS (
+  SELECT *, length(final_advice) AS final_chars, length(accepted_advice) AS accepted_chars,
+    1.0 * final_score / nullif(length(final_advice), 0) AS final_density,
+    1.0 * accepted_score / nullif(length(accepted_advice), 0) AS accepted_density
   FROM score_costs WHERE arm = 'surprisal'
-), length_arm AS (
-  SELECT json_object('arm', 'surprisal_length', 'n', count(*),
-    'unchanged', count(*) FILTER (WHERE accepted_chars = final_chars),
-    'mean_final', avg(final_chars), 'mean_accepted', avg(accepted_chars),
-    'mean_absolute', avg(accepted_chars - final_chars),
+), density_costs AS (
+  SELECT *, accepted_density - final_density AS density_absolute,
+    100.0 * (accepted_density - final_density) / nullif(final_density, 0) AS density_percent
+  FROM densities
+), density_arm AS (
+  SELECT json_object('arm', 'surprisal_density', 'n', count(*),
+    'unchanged', count(*) FILTER (WHERE accepted_density = final_density),
+    'mean_final', avg(final_density), 'mean_accepted', avg(accepted_density),
+    'mean_percent', avg(density_percent), 'mean_absolute', avg(density_absolute),
     'points', json_group_array(json_object('run', run_id, 'problem', problem_id, 'steps_back', steps_back,
-      'final', final_chars, 'accepted', accepted_chars, 'absolute', accepted_chars - final_chars,
+      'final_bits', final_score, 'final_chars', final_chars, 'accepted_bits', accepted_score, 'accepted_chars', accepted_chars,
+      'final', final_density, 'accepted', accepted_density, 'percent', density_percent, 'absolute', density_absolute,
       'final_advice', final_advice, 'accepted_advice', accepted_advice) ORDER BY run_id)) AS value
-  FROM length_costs GROUP BY arm
+  FROM density_costs GROUP BY arm
 ), ranked AS (
   SELECT arm, steps_back, row_number() OVER (PARTITION BY arm ORDER BY steps_back) AS position,
     count(*) OVER (PARTITION BY arm) AS n
@@ -136,7 +143,7 @@ SELECT json_object('steps_back', json_object(
   'walkback_cost', json((SELECT json_group_array(json_object('arm', arm, 'n', n, 'unchanged', unchanged,
     'mean_final', mean_final, 'mean_accepted', mean_accepted, 'mean_percent', mean_percent, 'mean_absolute', mean_absolute,
     'points', json(points)) ORDER BY arm) FROM cost_arms)),
-  'walkback_length_cost', json((SELECT value FROM length_arm)),
+  'walkback_density_cost', json((SELECT value FROM density_arm)),
   'problems', json_group_array(json_object('problem', problem_id,
   'characters', json(characters), 'surprisal', json(surprisal)))) AS result
 FROM pairs;

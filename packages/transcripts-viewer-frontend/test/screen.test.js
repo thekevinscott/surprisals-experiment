@@ -70,7 +70,7 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
     assert.doesNotMatch(html,/median|omitted|score-row|<table/)
     const absolute=await renderToString(createSSRApp({render:()=>h(Chart,{data,absolute:true})}))
     assert.match(absolute,/Cost of the walk-back: absolute change, final vs accepted/)
-    assert.equal((absolute.match(/class="absolute-axis"/g) ?? []).length,2)
+    assert.equal((absolute.match(/class="[^\"]*\brow-axis\b[^\"]*"/g) ?? []).length,2)
     assert.equal((absolute.match(/data-run=/g) ?? []).length,2)
     assert.match(absolute,/1 unchanged/)
     assert.match(absolute,/average \+3.5 characters/)
@@ -96,25 +96,33 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
     }]})}))
     assert.match(negative,/>-8 characters<\/text>/)
     assert.match(negative,/average -7 characters/)
-    const length={arm:'surprisal_length',n:2,unchanged:1,mean_final:12.5,mean_accepted:9.5,mean_absolute:-3,
-      points:[{run:'runs/c',problem:'0003',steps_back:2,final:13,accepted:7,absolute:-6},
-        {run:'runs/d',problem:'0004',steps_back:1,final:12,accepted:12,absolute:0}]}
-    const three=await renderToString(createSSRApp({render:()=>h(Chart,{data:[...data,length],absolute:true})}))
-    assert.match(three,/viewBox="0 0 1400 690"/)
-    assert.equal((three.match(/class="absolute-axis"/g) ?? []).length,3)
-    assert.match(three,/data-arm="surprisal_length"/)
-    assert.match(three,/>\(length\)<\/tspan>/)
-    assert.match(three,/average -3 characters \(mean 13 → 10 characters\)/)
-    assert.match(three,/0003 · runs\/c · 2 steps back · 13 → 7 characters/)
-    const lengthRow=three.slice(three.indexOf('data-arm="surprisal_length"'))
-    assert.match(lengthRow,/1 unchanged/)
-    assert.equal((lengthRow.match(/data-run=/g) ?? []).length,1)
-    assert.doesNotMatch(lengthRow,/bits/)
+    const density={arm:'surprisal_density',n:2,unchanged:1,mean_final:1.5,mean_accepted:1.25,mean_percent:-25,mean_absolute:-0.25,
+      points:[{run:'runs/c',problem:'0003',steps_back:2,final:1,accepted:0.5,percent:-50,absolute:-0.5},
+        {run:'runs/d',problem:'0004',steps_back:1,final:2,accepted:2,percent:0,absolute:0}]}
+    for (const absolute of [false,true]) {
+      const three=await renderToString(createSSRApp({render:()=>h(Chart,{data:[...data,density],absolute})}))
+      assert.match(three,/viewBox="0 0 1400 690"/)
+      assert.equal((three.match(/class="[^\"]*\brow-axis\b[^\"]*"/g) ?? []).length,absolute?3:1)
+      assert.match(three,/>\(bits\/char\)<\/tspan>/)
+      assert.match(three,/0003 · runs\/c · 2 steps back · 1.00 → 0.50 bits\/char/)
+      assert.match(three,absolute ? /average -0.25 bits\/char \(mean 1.50 → 1.25 bits\/char\)/ : /average -25% \(mean 1.50 → 1.25 bits\/char\)/)
+      const row=three.slice(three.indexOf('data-arm="surprisal_density"'))
+      assert.match(row,/1 unchanged/)
+      assert.equal((row.match(/data-run=/g) ?? []).length,1)
+      assert.match(row,absolute ? /-0.50 bits\/char/ : /-50%/)
+      assert.doesNotMatch(row,/\+-|NaN|Infinity|\(length\)/)
+      assert.match(row,/data-run="runs\/c"[^>]*cx="300"/)
+      const missingDensity=await renderToString(createSSRApp({render:()=>h(Chart,{absolute,data:[{
+        ...density,mean_final:null,mean_accepted:null,mean_absolute:null,mean_percent:null,
+        points:[{...density.points[0],final:null,accepted:null,absolute:null,percent:null}],
+      }]})}))
+      assert.doesNotMatch(missingDensity,/data-run=|average|NaN|Infinity/)
+    }
   } finally {await server.close()}
 })
 
-for (const mode of ['percent','absolute','length']) test(`cost dots (${mode}) show advice on hover/focus and jump with a delayed, repeatable fade`, async () => {
-  const absolute=mode!=='percent'
+for (const mode of ['percent','absolute','density-percent','density-absolute']) test(`cost dots (${mode}) show advice on hover/focus and jump with a delayed, repeatable fade`, async () => {
+  const absolute=mode.endsWith('absolute'), density=mode.startsWith('density')
   const source=await readFile(new URL('../src/studies/screen/WalkbackCostChart.vue',import.meta.url),'utf8')
   const {descriptor}=parse(source)
   const compiled=compileScript(descriptor,{id:'dot-jump-test',inlineTemplate:true}).content
@@ -122,7 +130,7 @@ for (const mode of ['percent','absolute','length']) test(`cost dots (${mode}) sh
     .replace('export default','return')
   const Chart=new Function('Vue',compiled)(Vue)
   const point={run:'runs/target',problem:'0001',steps_back:1,final:7,accepted:14,percent:100,absolute:7,final_advice:'line one\n\nline two',accepted_advice:'  earlier <advice>\nlast line'}
-  const render=Chart.setup({absolute,data:[{arm:mode==='length'?'surprisal_length':'characters',n:2,unchanged:1,mean_final:5,mean_accepted:8.5,mean_percent:50,mean_absolute:3.5,
+  const render=Chart.setup({absolute,data:[{arm:density?'surprisal_density':'characters',n:2,unchanged:1,mean_final:5,mean_accepted:8.5,mean_percent:50,mean_absolute:3.5,
     points:[point,{...point,run:'runs/unchanged',percent:0,absolute:0}]}]},{expose(){}})
   const nodes=[]
   const visit=node=>{
@@ -190,10 +198,10 @@ for (const mode of ['percent','absolute','length']) test(`cost dots (${mode}) sh
     const popup=popupNode()
     assert.deepEqual(popup.props.style,{left:'352px',top:'392px'})
     const html=await renderToString(createSSRApp({render:()=>popup}))
-    assert.match(html,absolute ? /0001 · runs\/target · 1 steps back · \+7 characters/ : /0001 · runs\/target · 1 steps back · \+100%/)
+    assert.match(html,absolute ? (density ? /0001 · runs\/target · 1 steps back · \+7.00 bits\/char/ : /0001 · runs\/target · 1 steps back · \+7 characters/) : /0001 · runs\/target · 1 steps back · \+100%/)
     assert.equal(popup.props.id,absolute ? 'walkback-absolute-popup' : 'walkback-cost-popup')
-    assert.match(html,/Final · 7 characters/)
-    assert.match(html,/Accepted · 14 characters/)
+    assert.match(html,density ? /Final · 7.00 bits\/char/ : /Final · 7 characters/)
+    assert.match(html,density ? /Accepted · 14.00 bits\/char/ : /Accepted · 14 characters/)
     assert.match(html,/<pre>line one\n\nline two<\/pre>/)
     assert.match(html,/<pre>  earlier &lt;advice&gt;\nlast line<\/pre>/)
     dot.props.onMouseleave()

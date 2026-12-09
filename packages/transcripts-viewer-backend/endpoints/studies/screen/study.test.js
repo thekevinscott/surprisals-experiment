@@ -66,7 +66,7 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     const result = await screen(db)
     assert.deepEqual(result.steps_back, {buckets:[{label:'0',characters:0,surprisal:0},{label:'Walking',characters:1,surprisal:1}],
       arms:[{arm:'characters',n:1,accepted:0,median:null},{arm:'surprisal',n:1,accepted:0,median:null}]})
-    assert.equal(result.walkback_length_cost,null)
+    assert.equal(result.walkback_density_cost,null)
     assert.equal(result.problems.length,1)
     const pair = result.problems[0]
     assert.equal(pair.problem,'0001')
@@ -128,10 +128,10 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     assert.equal(walkedResult.walkback_cost.find(panel=>panel.arm==='surprisal').points[0].accepted_advice,'Original question')
     assert.equal(walkedResult.walkback_cost.find(panel=>panel.arm==='surprisal').points[0].absolute,null)
     assert.equal(walkedResult.walkback_cost.find(panel=>panel.arm==='surprisal').mean_absolute,null)
-    assert.deepEqual(walkedResult.walkback_length_cost, {
-      arm:'surprisal_length',n:1,unchanged:0,mean_final:15,mean_accepted:17,mean_absolute:2,
-      points:[{run:'runs/s',problem:'0001',steps_back:1,final:15,accepted:17,absolute:2,final_advice:'surprisal final',accepted_advice:'Original question'}],
-    })
+    assert.equal(walkedResult.walkback_density_cost.mean_absolute,null)
+    assert.equal(walkedResult.walkback_density_cost.points[0].final,null)
+    assert.equal(walkedResult.walkback_density_cost.points[0].accepted,null)
+    assert.equal(walkedResult.walkback_length_cost,undefined)
     const history=walkedResult.problems[0]
     const recorded=history.characters[0].walkbacks[0]
     assert.deepEqual(recorded.accepted,{advice_id:'runs/c/advices/earlier',content:'earlier advice',steps_back:1,passed:20})
@@ -177,14 +177,33 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     sqlite.prepare('INSERT INTO advices(id,content,score,tokens) VALUES (?,?,?,?)').run('runs/same-length/advices/earlier','xyz',12,'[]')
     sqlite.prepare('INSERT INTO transcripts(id) VALUES (?)').run('walkback/runs/same-length/summary.json')
     sqlite.prepare('INSERT INTO transcript_rows VALUES (?,0,?)').run('walkback/runs/same-length/summary.json',JSON.stringify(JSON.stringify({source_run:'same-length',accepted:'advices/earlier',steps_back:1,history:[{advice:'advices/final'},{advice:'advices/earlier'}]})))
-    const length=(await screen(db)).walkback_length_cost
-    assert.equal(length.n,2); assert.equal(length.unchanged,1)
-    assert.equal(length.mean_final,9); assert.equal(length.mean_accepted,12.5); assert.equal(length.mean_absolute,3.5)
-    assert.deepEqual(length.points.map(p=>[p.run,p.final,p.accepted,p.absolute]),[['runs/s',15,22,7],['runs/same-length',3,3,0]])
-    // A shorter accepted text remains a negative change even when bit scores differ.
-    sqlite.prepare('UPDATE advices SET content=? WHERE id=?').run('short','runs/s/advices/earlier')
-    const shorter=(await screen(db)).walkback_length_cost
-    assert.equal(shorter.points[0].absolute,-10); assert.equal(shorter.mean_absolute,-5)
+    const close=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-10, `${actual} != ${expected}`)
+    const density=(await screen(db)).walkback_density_cost
+    assert.equal(density.n,2); assert.equal(density.unchanged,0)
+    const [first,second]=density.points
+    assert.deepEqual([first.final_bits,first.final_chars,first.accepted_bits,first.accepted_chars],[10.25,15,8.75,22])
+    close(first.final,10.25/15); close(first.accepted,8.75/22)
+    close(first.absolute,8.75/22-10.25/15)
+    close(first.percent,100*(8.75/22-10.25/15)/(10.25/15))
+    assert.deepEqual([second.final_chars,second.accepted_chars],[3,3]) // Unicode code points, not UTF-16 units.
+    close(second.final,10/3); close(second.accepted,4); close(second.percent,20)
+    close(density.mean_final,(first.final+second.final)/2)
+    close(density.mean_accepted,(first.accepted+second.accepted)/2)
+    close(density.mean_absolute,(first.absolute+second.absolute)/2)
+    close(density.mean_percent,(first.percent+second.percent)/2)
+    // Different bits AND lengths can still have exactly equal density.
+    sqlite.prepare('UPDATE advices SET content=?,score=? WHERE id=?').run('abcdef',20,'runs/same-length/advices/earlier')
+    const equal=(await screen(db)).walkback_density_cost
+    assert.equal(equal.unchanged,1)
+    assert.equal(equal.points[1].absolute,0); assert.equal(equal.points[1].percent,0)
+    close(equal.mean_absolute,first.absolute/2); close(equal.mean_percent,first.percent/2)
+    // Missing/zero denominators stay null, rather than becoming unchanged or Infinity.
+    sqlite.prepare('UPDATE advices SET content=? WHERE id=?').run('','runs/same-length/advices/final')
+    const empty=(await screen(db)).walkback_density_cost.points[1]
+    assert.equal(empty.final,null); assert.equal(empty.absolute,null); assert.equal(empty.percent,null)
+    sqlite.prepare('UPDATE advices SET content=?,score=? WHERE id=?').run('abc',0,'runs/same-length/advices/final')
+    const zero=(await screen(db)).walkback_density_cost.points[1]
+    assert.equal(zero.final,0); close(zero.absolute,20/6); assert.equal(zero.percent,null)
     const untouched=new DatabaseSync(source,{readOnly:true})
     assert.equal(untouched.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='screen_cells'").get().n,0)
     untouched.close()
