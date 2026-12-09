@@ -77,9 +77,11 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
     assert.match(absolute,/average \+2 bits/)
     assert.match(absolute,/Accepted − final \(units shown per row\)/)
     assert.match(absolute,/>\(bits\)<\/tspan>/)
-    assert.match(absolute,/>8<\/text>/)
-    assert.match(absolute,/data-run="runs\/a"[^>]*cx="1218.75"/)
-    assert.match(absolute,/data-run="runs\/c"[^>]*cx="562.5"/)
+    assert.match(absolute,/>6<\/text>/)
+    assert.match(absolute,/data-min="-0.35000000000000003" data-max="7.35"/)
+    const dotX=(html,run)=>Number(html.match(new RegExp(`data-run="${run}"[^>]*cx="([^"]+)"`))[1])
+    assert.ok(Math.abs(dotX(absolute,'runs/a') - (150 + 1235 * 21 / 22)) < 1e-9)
+    assert.ok(Math.abs(dotX(absolute,'runs/c') - (150 + 1235 * 2.35 / 7.7)) < 1e-9)
     assert.doesNotMatch(absolute,/%/)
     const missing=await renderToString(createSSRApp({render:()=>h(Chart,{absolute:true,data:[{
       arm:'surprisal',n:1,unchanged:0,mean_absolute:null,points:[{absolute:null}],
@@ -93,7 +95,7 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
     const negative=await renderToString(createSSRApp({render:()=>h(Chart,{absolute:true,data:[{
       ...data[0],mean_absolute:-7,points:[{...data[0].points[0],absolute:-7}],
     }]})}))
-    assert.match(negative,/>-8<\/text>/)
+    assert.match(negative,/>-6<\/text>/)
     assert.match(negative,/average -7 characters/)
     const density={arm:'surprisal_density',n:2,unchanged:1,mean_final:1.5,mean_accepted:1.25,mean_percent:-25,mean_absolute:-0.25,
       points:[{run:'runs/c',problem:'0003',steps_back:2,final:1,accepted:0.5,percent:-50,absolute:-0.5},
@@ -103,7 +105,7 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
       assert.match(three,/viewBox="0 0 1400 690"/)
       assert.equal((three.match(/<figure\b/g) ?? []).length,1)
       assert.equal((three.match(/<svg\b/g) ?? []).length,1)
-      const baselines=[...three.matchAll(/<line x1="300" x2="1350" y1="(\d+)" y2="\1"/g)].map(match=>Number(match[1]))
+      const baselines=[...three.matchAll(/<line x1="150" x2="1385" y1="(\d+)" y2="\1"/g)].map(match=>Number(match[1]))
       assert.deepEqual(baselines,[625])
       assert.doesNotMatch(three,/y1="380"|How much higher the accepted advice/)
       assert.equal((three.match(/class="shared-axis"/g) ?? []).length,1)
@@ -117,9 +119,10 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
       const row=three.slice(three.indexOf('data-arm="surprisal_density"'))
       assert.match(row,/1 unchanged/)
       assert.equal((row.match(/data-run=/g) ?? []).length,1)
-      assert.match(three,absolute ? />-2<\/text>/ : />-50%<\/text>/)
+      assert.match(three,absolute ? />0<\/text>/ : />-50%<\/text>/)
+      assert.match(three,absolute ? /data-min="-0.875" data-max="7.375"/ : /data-min="-57.5" data-max="107.5"/)
       assert.doesNotMatch(row,/\+-|NaN|Infinity|\(length\)/)
-      assert.match(row,absolute ? /data-run="runs\/c"[^>]*cx="457.5"/ : /data-run="runs\/c"[^>]*cx="300"/)
+      assert.ok(Math.abs(dotX(row,'runs/c') - (150 + 1235 / 22)) < 1e-9)
       const missingDensity=await renderToString(createSSRApp({render:()=>h(Chart,{absolute,data:[{
         ...density,mean_final:null,mean_accepted:null,mean_absolute:null,mean_percent:null,
         points:[{...density.points[0],final:null,accepted:null,absolute:null,percent:null}],

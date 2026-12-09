@@ -9,11 +9,13 @@ const popupId = computed(() => props.absolute ? 'walkback-absolute-popup' : 'wal
 const scale = computed(() => {
   const values = props.data.flatMap(arm => arm.points.map(point => value(point))).filter(Number.isFinite)
   const low = Math.min(0, ...values), high = Math.max(0, ...values)
-  const rough = (high - low || 1) / 5
+  const padding = (high - low || 1) * .05
+  const min = low - padding, max = high + padding
+  const rough = (max - min) / 5
   const magnitude = 10 ** Math.floor(Math.log10(rough))
   const step = [1, 2, 5, 10].find(value => value * magnitude >= rough) * magnitude
-  const min = Math.floor(low / step) * step, max = Math.ceil((high || step) / step) * step
-  return {min, max, ticks:Array.from({length:Math.round((max - min) / step) + 1}, (_, i) => min + i * step)}
+  const first = Math.ceil(min / step), last = Math.floor(max / step)
+  return {min, max, ticks:Array.from({length:last - first + 1}, (_, i) => Number(((first + i) * step).toPrecision(12)))}
 })
 const value = point => props.absolute ? point.absolute : point.percent
 const mean = arm => props.absolute ? arm.mean_absolute : arm.mean_percent
@@ -21,7 +23,7 @@ const colors = {characters:'#3b82f6', surprisal:'#f59e0b', surprisal_density:'#f
 const unit = arm => arm === 'surprisal_density' ? 'bits/char' : arm === 'surprisal' ? 'bits' : 'characters'
 const x = value => {
   const {min, max} = scale.value
-  return 300 + (value - min) / (max - min) * 1050
+  return 150 + (value - min) / (max - min) * 1235
 }
 const y = index => 110 + index * 230
 const score = (value, arm) => arm === 'surprisal_density'
@@ -84,12 +86,12 @@ const jitter = run => {
             <line :x1="x(tick)" :x2="x(tick)" y1="55" :y2="y(data.length - 1) + 55" stroke="var(--viewer-border)" />
             <text :x="x(tick)" :y="y(data.length - 1) + 82" :text-anchor="tick === scale.max ? 'end' : 'middle'">{{ absolute ? score(tick) : percent(tick) }}</text>
           </g>
-          <line x1="300" x2="1350" :y1="y(data.length - 1) + 55" :y2="y(data.length - 1) + 55" stroke="var(--viewer-text)" />
-          <text x="825" :y="y(data.length - 1) + 110" text-anchor="middle" class="axis-label">{{ absolute ? 'Accepted − final (units shown per row)' : 'Percent change, accepted vs final' }}; each dot is one run</text>
+          <line x1="150" x2="1385" :y1="y(data.length - 1) + 55" :y2="y(data.length - 1) + 55" stroke="var(--viewer-text)" />
+          <text x="767.5" :y="y(data.length - 1) + 110" text-anchor="middle" class="axis-label">{{ absolute ? 'Accepted − final (units shown per row)' : 'Percent change, accepted vs final' }}; each dot is one run</text>
         </g>
         <g v-for="(arm, index) in data" :key="arm.arm" :data-arm="arm.arm">
           <text x="65" :y="y(index) - 5" text-anchor="middle">{{ arm.arm === 'characters' ? 'Characters' : 'Surprisal' }}<tspan v-if="arm.arm !== 'characters'" x="65" dy="24">({{ unit(arm.arm) }})</tspan><tspan x="65" dy="24">({{ arm.n }} runs)</tspan></text>
-          <text :x="x(0) - 26" :y="y(index) + (arm.arm === 'surprisal_density' ? 45 : 5)" text-anchor="end" class="unchanged-label">{{ arm.unchanged }} unchanged</text>
+          <text :x="x(0) + 26" :y="y(index) + 45" text-anchor="start" class="unchanged-label">{{ arm.unchanged }} unchanged</text>
           <circle :cx="x(0)" :cy="y(index)" :r="Math.sqrt(42 + arm.unchanged * 14) * .8" :fill="colors[arm.arm]" stroke="white" :data-unchanged="arm.unchanged">
             <title>{{ arm.unchanged }} unchanged runs</title>
           </circle>
@@ -101,7 +103,7 @@ const jitter = run => {
             @click="jump(point)" @keydown.enter.prevent="jump(point)" @keydown.space.prevent="jump(point)"
             :cx="x(value(point))" :cy="y(index) + jitter(point.run)" r="6" :fill="colors[arm.arm]" stroke="white" />
           <template v-if="mean(arm) != null">
-          <line :x1="x(mean(arm))" :x2="x(mean(arm))" :y1="y(index) - 55" :y2="y(index) + 55" stroke="#111" stroke-width="4" />
+          <line :x1="x(mean(arm))" :x2="x(mean(arm))" :y1="y(index) - 55" :y2="y(index) + 25" stroke="#111" stroke-width="4" />
           <text :x="x(mean(arm)) + (x(mean(arm)) > 900 ? -13 : 13)" :text-anchor="x(mean(arm)) > 900 ? 'end' : undefined" :y="y(index) - 62" class="average">average {{ absolute ? change(arm.mean_absolute, arm.arm) : arm.arm === 'surprisal_density' ? percent(arm.mean_percent) : `+${Math.round(arm.mean_percent)}%` }} (mean {{ arm.arm === 'surprisal_density' ? score(arm.mean_final, arm.arm) : Math.round(arm.mean_final) }} → {{ arm.arm === 'surprisal_density' ? score(arm.mean_accepted, arm.arm) : Math.round(arm.mean_accepted) }} {{ unit(arm.arm) }})</text>
           </template>
         </g>
@@ -119,9 +121,9 @@ const jitter = run => {
 </template>
 <style scoped>
 .walkback-cost-chart { margin:0 0 24px; }
-h2 { margin:0 0 10px 115px; }
+h2 { margin:0 0 10px; }
 .plot { overflow-x:auto; }
-svg { display:block;width:100%;min-width:960px; }
+svg { display:block;width:100%; }
 svg text { font:20px sans-serif;fill:var(--viewer-text); }
 svg .average, svg .unchanged-label { font-size:18px; }
 svg .axis-label { font-size:18px; }
