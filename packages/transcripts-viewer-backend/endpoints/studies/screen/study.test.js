@@ -121,10 +121,12 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     assert.deepEqual(walkedResult.steps_back, {buckets:[{label:'0',characters:0,surprisal:0},{label:'1',characters:1,surprisal:0},{label:'Original question',characters:0,surprisal:1}],
       arms:[{arm:'characters',n:1,accepted:1,median:1},{arm:'surprisal',n:1,accepted:1,median:1}]})
     assert.deepEqual(walkedResult.walkback_cost.find(panel=>panel.arm==='characters'), {
-      arm:'characters',n:1,unchanged:0,mean_final:7,mean_accepted:14,mean_percent:100,
-      points:[{run:'runs/c',problem:'0001',steps_back:1,final:7,accepted:14,percent:100,final_advice:'😀 final',accepted_advice:'earlier advice'}],
+      arm:'characters',n:1,unchanged:0,mean_final:7,mean_accepted:14,mean_percent:100,mean_absolute:7,
+      points:[{run:'runs/c',problem:'0001',steps_back:1,final:7,accepted:14,percent:100,absolute:7,final_advice:'😀 final',accepted_advice:'earlier advice'}],
     })
     assert.equal(walkedResult.walkback_cost.find(panel=>panel.arm==='surprisal').points[0].accepted_advice,'Original question')
+    assert.equal(walkedResult.walkback_cost.find(panel=>panel.arm==='surprisal').points[0].absolute,null)
+    assert.equal(walkedResult.walkback_cost.find(panel=>panel.arm==='surprisal').mean_absolute,null)
     const history=walkedResult.problems[0]
     const recorded=history.characters[0].walkbacks[0]
     assert.deepEqual(recorded.accepted,{advice_id:'runs/c/advices/earlier',content:'earlier advice',steps_back:1,passed:20})
@@ -149,8 +151,21 @@ test('screen snapshot pairs runs, preserves each advice/cell, distinguishes null
     sqlite.prepare('INSERT INTO transcript_rows VALUES (?,0,?)').run('walkback/runs/unchanged/summary.json',JSON.stringify(JSON.stringify({source_run:'unchanged',accepted:'advices/final',steps_back:0,history:[{advice:'advices/final',chars:3,passed:20}]})))
     const cost=(await screen(db)).walkback_cost.find(panel=>panel.arm==='characters')
     assert.equal(cost.n,2); assert.equal(cost.unchanged,1)
-    assert.equal(cost.mean_final,5); assert.equal(cost.mean_accepted,8.5); assert.equal(cost.mean_percent,50)
+    assert.equal(cost.mean_final,5); assert.equal(cost.mean_accepted,8.5); assert.equal(cost.mean_percent,50); assert.equal(cost.mean_absolute,3.5)
     assert.equal(cost.points.find(point=>point.run==='runs/unchanged').percent,0)
+    assert.equal(cost.points.find(point=>point.run==='runs/unchanged').absolute,0)
+    // Surprisal differences must use bits, not advice character counts.
+    sqlite.prepare('UPDATE advices SET score=?,tokens=? WHERE id=?').run(10.25,'[]','runs/s/advices/final')
+    sqlite.prepare('INSERT INTO advices(id,content,score,tokens) VALUES (?,?,?,?)').run('runs/s/advices/earlier','longer accepted advice',25.5,'[]')
+    sqlite.prepare('DELETE FROM transcript_rows WHERE transcript_id=?').run('walkback/runs/floor/summary.json')
+    sqlite.prepare('INSERT INTO transcript_rows VALUES (?,0,?)').run('walkback/runs/floor/summary.json',JSON.stringify(JSON.stringify({source_run:'s',accepted:'advices/earlier',steps_back:1,history:[{advice:'advices/final'},{advice:'advices/earlier'}]})))
+    const bits=(await screen(db)).walkback_cost.find(panel=>panel.arm==='surprisal')
+    assert.equal(bits.points[0].final,10.25); assert.equal(bits.points[0].accepted,25.5)
+    assert.equal(bits.points[0].absolute,15.25); assert.equal(bits.mean_absolute,15.25)
+    // Preserve the direction of accepted minus final, not Math.abs(delta).
+    sqlite.prepare('UPDATE advices SET score=? WHERE id=?').run(8.75,'runs/s/advices/earlier')
+    const lower=(await screen(db)).walkback_cost.find(panel=>panel.arm==='surprisal')
+    assert.equal(lower.points[0].absolute,-1.5); assert.equal(lower.mean_absolute,-1.5)
     const untouched=new DatabaseSync(source,{readOnly:true})
     assert.equal(untouched.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='screen_cells'").get().n,0)
     untouched.close()

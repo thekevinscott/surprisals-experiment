@@ -53,11 +53,11 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
   const server = await createServer({configFile:false, optimizeDeps:{noDiscovery:true, include:[]}, server:{middlewareMode:true, ws:false}, plugins:[vue()]})
   try {
     const {default: Chart} = await server.ssrLoadModule('/src/studies/screen/WalkbackCostChart.vue')
-    const data=[{arm:'characters',n:2,unchanged:1,mean_final:5,mean_accepted:8.5,mean_percent:50,
-      points:[{run:'runs/a',problem:'0001',steps_back:1,final:7,accepted:14,percent:100},
-        {run:'runs/b',problem:'0002',steps_back:0,final:3,accepted:3,percent:0}]},
-      {arm:'surprisal',n:1,unchanged:0,mean_final:10,mean_accepted:12,mean_percent:20,
-      points:[{run:'runs/c',problem:'0003',steps_back:2,final:10,accepted:12,percent:20}]}]
+    const data=[{arm:'characters',n:2,unchanged:1,mean_final:5,mean_accepted:8.5,mean_percent:50,mean_absolute:3.5,
+      points:[{run:'runs/a',problem:'0001',steps_back:1,final:7,accepted:14,percent:100,absolute:7},
+        {run:'runs/b',problem:'0002',steps_back:0,final:3,accepted:3,percent:0,absolute:0}]},
+      {arm:'surprisal',n:1,unchanged:0,mean_final:10,mean_accepted:12,mean_percent:20,mean_absolute:2,
+      points:[{run:'runs/c',problem:'0003',steps_back:2,final:10,accepted:12,percent:20,absolute:2}]}]
     const render=()=>renderToString(createSSRApp({render:()=>h(Chart,{data})}))
     const html=await render()
     assert.equal(html,await render())
@@ -68,19 +68,47 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
     assert.match(html,/0001 · runs\/a · 1 steps back · 7 → 14 characters/)
     assert.match(html,/0003 · runs\/c · 2 steps back · 10 → 12 bits/)
     assert.doesNotMatch(html,/median|omitted|score-row|<table/)
+    const absolute=await renderToString(createSSRApp({render:()=>h(Chart,{data,absolute:true})}))
+    assert.match(absolute,/Cost of the walk-back: absolute change, final vs accepted/)
+    assert.equal((absolute.match(/class="absolute-axis"/g) ?? []).length,2)
+    assert.equal((absolute.match(/data-run=/g) ?? []).length,2)
+    assert.match(absolute,/1 unchanged/)
+    assert.match(absolute,/average \+3.5 characters/)
+    assert.match(absolute,/average \+2 bits/)
+    assert.match(absolute,/Accepted − final \(characters; each dot is one run\)/)
+    assert.match(absolute,/Accepted − final \(bits; each dot is one run\)/)
+    assert.match(absolute,/>\+8 characters<\/text>/)
+    assert.match(absolute,/>\+2 bits<\/text>/)
+    assert.match(absolute,/data-run="runs\/a"[^>]*cx="1218.75"/)
+    assert.match(absolute,/data-run="runs\/c"[^>]*cx="1350"/)
+    assert.doesNotMatch(absolute,/%/)
+    const missing=await renderToString(createSSRApp({render:()=>h(Chart,{absolute:true,data:[{
+      arm:'surprisal',n:1,unchanged:0,mean_absolute:null,points:[{absolute:null}],
+    }]})}))
+    assert.doesNotMatch(missing,/NaN|Infinity|data-run=|average/)
+    const zero=await renderToString(createSSRApp({render:()=>h(Chart,{absolute:true,data:[{
+      ...data[0],unchanged:1,mean_absolute:0,points:[data[0].points[1]],
+    }]})}))
+    assert.doesNotMatch(zero,/NaN|Infinity|data-run=/)
+    assert.match(zero,/average 0 characters/)
+    const negative=await renderToString(createSSRApp({render:()=>h(Chart,{absolute:true,data:[{
+      ...data[0],mean_absolute:-7,points:[{...data[0].points[0],absolute:-7}],
+    }]})}))
+    assert.match(negative,/>-8 characters<\/text>/)
+    assert.match(negative,/average -7 characters/)
   } finally {await server.close()}
 })
 
-test('cost dots show advice on hover/focus and jump with a delayed, repeatable fade', async () => {
+for (const absolute of [false,true]) test(`cost dots (${absolute ? 'absolute' : 'percent'}) show advice on hover/focus and jump with a delayed, repeatable fade`, async () => {
   const source=await readFile(new URL('../src/studies/screen/WalkbackCostChart.vue',import.meta.url),'utf8')
   const {descriptor}=parse(source)
   const compiled=compileScript(descriptor,{id:'dot-jump-test',inlineTemplate:true}).content
     .replace(/import \{([^}]+)\} from ["']vue["'];?/g,(_,names)=>`const {${names.replace(/\bas\b/g,':')}} = Vue`)
     .replace('export default','return')
   const Chart=new Function('Vue',compiled)(Vue)
-  const point={run:'runs/target',problem:'0001',steps_back:1,final:7,accepted:14,percent:100,final_advice:'line one\n\nline two',accepted_advice:'  earlier <advice>\nlast line'}
-  const render=Chart.setup({data:[{arm:'characters',n:2,unchanged:1,mean_final:5,mean_accepted:8.5,mean_percent:50,
-    points:[point,{...point,run:'runs/unchanged',percent:0}]}]},{expose(){}})
+  const point={run:'runs/target',problem:'0001',steps_back:1,final:7,accepted:14,percent:100,absolute:7,final_advice:'line one\n\nline two',accepted_advice:'  earlier <advice>\nlast line'}
+  const render=Chart.setup({absolute,data:[{arm:'characters',n:2,unchanged:1,mean_final:5,mean_accepted:8.5,mean_percent:50,mean_absolute:3.5,
+    points:[point,{...point,run:'runs/unchanged',percent:0,absolute:0}]}]},{expose(){}})
   const nodes=[]
   const visit=node=>{
     if (Array.isArray(node)) return node.forEach(visit)
@@ -147,7 +175,8 @@ test('cost dots show advice on hover/focus and jump with a delayed, repeatable f
     const popup=popupNode()
     assert.deepEqual(popup.props.style,{left:'352px',top:'392px'})
     const html=await renderToString(createSSRApp({render:()=>popup}))
-    assert.match(html,/0001 · runs\/target · 1 steps back · \+100%/)
+    assert.match(html,absolute ? /0001 · runs\/target · 1 steps back · \+7 characters/ : /0001 · runs\/target · 1 steps back · \+100%/)
+    assert.equal(popup.props.id,absolute ? 'walkback-absolute-popup' : 'walkback-cost-popup')
     assert.match(html,/Final · 7 characters/)
     assert.match(html,/Accepted · 14 characters/)
     assert.match(html,/<pre>line one\n\nline two<\/pre>/)

@@ -1,11 +1,32 @@
 <script setup>
-import {nextTick, ref} from 'vue'
-defineProps({data: {type: Array, required: true}})
+import {computed, nextTick, ref} from 'vue'
+const props = defineProps({data: {type: Array, required: true}, absolute: Boolean})
+const title = computed(() => props.absolute
+  ? 'Cost of the walk-back: absolute change, final vs accepted'
+  : 'Cost of the walk-back: advice score, final vs accepted')
+const popupId = computed(() => props.absolute ? 'walkback-absolute-popup' : 'walkback-cost-popup')
+// Presentation-only domains; differences and means are supplied by SQL.
+const scales = computed(() => Object.fromEntries(props.data.map(arm => {
+  const values = arm.points.map(point => point.absolute).filter(Number.isFinite)
+  const low = Math.min(0, ...values), high = Math.max(0, ...values)
+  const rough = (high - low || 1) / 5
+  const magnitude = 10 ** Math.floor(Math.log10(rough))
+  const step = [1, 2, 5, 10].find(value => value * magnitude >= rough) * magnitude
+  const min = Math.floor(low / step) * step, max = Math.ceil((high || step) / step) * step
+  return [arm.arm, {min, max, ticks:Array.from({length:Math.round((max - min) / step) + 1}, (_, i) => min + i * step)}]
+})))
+const value = point => props.absolute ? point.absolute : point.percent
+const mean = arm => props.absolute ? arm.mean_absolute : arm.mean_percent
 const colors = {characters:'#3b82f6', surprisal:'#f59e0b'}
 const unit = arm => arm === 'characters' ? 'characters' : 'bits'
-const x = percent => 300 + percent / 125 * 1050
-const y = index => 110 + index * 170
+const x = (value, arm) => {
+  if (!props.absolute) return 300 + value / 125 * 1050
+  const {min, max} = scales.value[arm.arm]
+  return 300 + (value - min) / (max - min) * 1050
+}
+const y = index => 110 + index * (props.absolute ? 230 : 170)
 const score = value => Number(value.toFixed(1)).toLocaleString()
+const change = (value, arm) => `${value > 0 ? '+' : ''}${score(value)} ${unit(arm)}`
 const tooltip = (point, arm) => `${point.problem} · ${point.run} · ${point.steps_back} steps back · ${score(point.final)} → ${score(point.accepted)} ${unit(arm)}`
 const popup = ref(null)
 const popupElement = ref(null)
@@ -51,37 +72,50 @@ const jitter = run => {
 }
 </script>
 <template>
-  <figure class="walkback-cost-chart" aria-label="Cost of the walk-back: advice score, final vs accepted">
-    <h2>Cost of the walk-back: advice score, final vs accepted</h2>
+  <figure class="walkback-cost-chart" :aria-label="title">
+    <h2>{{ title }}</h2>
     <div class="plot">
-      <svg viewBox="0 0 1400 440" role="group" aria-label="Percent increase in advice score from final to accepted, by arm">
+      <svg :viewBox="absolute ? '0 0 1400 460' : '0 0 1400 440'" role="group"
+        :aria-label="absolute ? 'Absolute change in advice score from final to accepted, separate axis per arm' : 'Percent increase in advice score from final to accepted, by arm'">
+        <template v-if="!absolute">
         <g v-for="tick in [0,25,50,75,100,125]" :key="tick">
           <line :x1="x(tick)" :x2="x(tick)" y1="0" y2="380" stroke="var(--viewer-border)" />
           <text :x="x(tick)" y="407" text-anchor="middle">{{ tick ? '+' : '' }}{{ tick }}%</text>
         </g>
         <line x1="115" x2="1390" y1="380" y2="380" stroke="var(--viewer-text)" />
+        </template>
         <g v-for="(arm, index) in data" :key="arm.arm" :data-arm="arm.arm">
+          <g v-if="absolute" class="absolute-axis">
+            <g v-for="tick in scales[arm.arm].ticks" :key="tick">
+              <line :x1="x(tick, arm)" :x2="x(tick, arm)" :y1="y(index) - 55" :y2="y(index) + 55" stroke="var(--viewer-border)" />
+              <text :x="x(tick, arm)" :y="y(index) + 82" :text-anchor="tick === scales[arm.arm].max ? 'end' : 'middle'">{{ change(tick, arm.arm) }}</text>
+            </g>
+            <line x1="300" x2="1350" :y1="y(index) + 55" :y2="y(index) + 55" stroke="var(--viewer-text)" />
+            <text x="825" :y="y(index) + 110" text-anchor="middle" class="axis-label">Accepted − final ({{ unit(arm.arm) }}; each dot is one run)</text>
+          </g>
           <text x="65" :y="y(index) - 5" text-anchor="middle">{{ arm.arm === 'characters' ? 'Characters' : 'Surprisal' }}<tspan x="65" dy="24">({{ arm.n }} runs)</tspan></text>
-          <text x="274" :y="y(index) + 5" text-anchor="end" class="unchanged-label">{{ arm.unchanged }} unchanged</text>
-          <circle :cx="x(0)" :cy="y(index)" :r="Math.sqrt(42 + arm.unchanged * 14) * .8" :fill="colors[arm.arm]" stroke="white" :data-unchanged="arm.unchanged">
+          <text :x="absolute ? x(0, arm) - 26 : 274" :y="y(index) + 5" text-anchor="end" class="unchanged-label">{{ arm.unchanged }} unchanged</text>
+          <circle :cx="x(0, arm)" :cy="y(index)" :r="Math.sqrt(42 + arm.unchanged * 14) * .8" :fill="colors[arm.arm]" stroke="white" :data-unchanged="arm.unchanged">
             <title>{{ arm.unchanged }} unchanged runs</title>
           </circle>
-          <circle v-for="point in arm.points.filter(point => point.percent !== 0)" :key="point.run" :data-run="point.run" :data-percent="point.percent"
+          <circle v-for="point in arm.points.filter(point => absolute ? point.absolute != null && point.absolute !== 0 : point.percent !== 0)" :key="point.run" :data-run="point.run" :data-percent="point.percent" :data-absolute="absolute ? point.absolute : undefined"
             class="jump-dot" role="button" tabindex="0" :aria-label="`Show ${tooltip(point, arm.arm)}`"
-            :aria-describedby="popup?.point.run === point.run ? 'walkback-cost-popup' : undefined"
+            :aria-describedby="popup?.point.run === point.run ? popupId : undefined"
             @mouseenter="showPopup($event, point, arm.arm)" @mouseleave="hidePopup"
             @focus="showPopup($event, point, arm.arm)" @blur="hidePopup"
             @click="jump(point)" @keydown.enter.prevent="jump(point)" @keydown.space.prevent="jump(point)"
-            :cx="x(point.percent)" :cy="y(index) + jitter(point.run)" r="6" :fill="colors[arm.arm]" stroke="white" />
-          <line :x1="x(arm.mean_percent)" :x2="x(arm.mean_percent)" :y1="y(index) - 55" :y2="y(index) + 55" stroke="#111" stroke-width="4" />
-          <text :x="x(arm.mean_percent) + 13" :y="y(index) - 62" class="average">average +{{ Math.round(arm.mean_percent) }}% (mean {{ Math.round(arm.mean_final) }} → {{ Math.round(arm.mean_accepted) }} {{ unit(arm.arm) }})</text>
+            :cx="x(value(point), arm)" :cy="y(index) + jitter(point.run)" r="6" :fill="colors[arm.arm]" stroke="white" />
+          <template v-if="!absolute || arm.mean_absolute != null">
+          <line :x1="x(mean(arm), arm)" :x2="x(mean(arm), arm)" :y1="y(index) - 55" :y2="y(index) + 55" stroke="#111" stroke-width="4" />
+          <text :x="x(mean(arm), arm) + 13" :y="y(index) - 62" class="average">average {{ absolute ? change(arm.mean_absolute, arm.arm) : `+${Math.round(arm.mean_percent)}%` }} (mean {{ Math.round(arm.mean_final) }} → {{ Math.round(arm.mean_accepted) }} {{ unit(arm.arm) }})</text>
+          </template>
         </g>
-        <text x="750" y="435" text-anchor="middle" class="axis-label">How much higher the accepted advice's score is than the final advice's (each dot is one run)</text>
+        <text v-if="!absolute" x="750" y="435" text-anchor="middle" class="axis-label">How much higher the accepted advice's score is than the final advice's (each dot is one run)</text>
       </svg>
     </div>
-    <div v-if="popup" id="walkback-cost-popup" ref="popupElement" class="advice-popup" role="tooltip"
+    <div v-if="popup" :id="popupId" ref="popupElement" class="advice-popup" role="tooltip"
       :style="{left:`${popup.left}px`, top:`${popup.top}px`}">
-      <header>{{ popup.point.problem }} · {{ popup.point.run }} · {{ popup.point.steps_back }} steps back · +{{ score(popup.point.percent) }}%</header>
+      <header>{{ popup.point.problem }} · {{ popup.point.run }} · {{ popup.point.steps_back }} steps back · {{ absolute ? change(popup.point.absolute, popup.arm) : `+${score(popup.point.percent)}%` }}</header>
       <strong>Final · {{ score(popup.point.final) }} {{ unit(popup.arm) }}</strong>
       <pre>{{ popup.point.final_advice }}</pre>
       <strong>Accepted · {{ score(popup.point.accepted) }} {{ unit(popup.arm) }}</strong>

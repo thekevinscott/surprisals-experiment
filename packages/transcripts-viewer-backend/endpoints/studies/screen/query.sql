@@ -76,14 +76,15 @@ WITH RECURSIVE documents AS MATERIALIZED (
   LEFT JOIN advices AS accepted ON accepted.id = summaries.run_id || '/' || summaries.accepted
   WHERE params."cap-strategy" IN ('characters', 'surprisal')
 ), score_costs AS (
-  SELECT *, 100.0 * (accepted_score - final_score) / nullif(final_score, 0) AS percent
+  SELECT *, 100.0 * (accepted_score - final_score) / nullif(final_score, 0) AS percent,
+    accepted_score - final_score AS absolute
   FROM outcomes WHERE accepted IS NOT NULL
 ), cost_arms AS (
   SELECT arm, count(*) AS n, count(*) FILTER (WHERE percent = 0) AS unchanged,
     avg(final_score) AS mean_final, avg(accepted_score) AS mean_accepted,
-    avg(percent) AS mean_percent,
+    avg(percent) AS mean_percent, avg(absolute) AS mean_absolute,
     json_group_array(json_object('run', run_id, 'problem', problem_id, 'steps_back', steps_back,
-      'final', final_score, 'accepted', accepted_score, 'percent', percent,
+      'final', final_score, 'accepted', accepted_score, 'percent', percent, 'absolute', absolute,
       'final_advice', final_advice, 'accepted_advice', accepted_advice) ORDER BY run_id) AS points
   FROM score_costs GROUP BY arm
 ), ranked AS (
@@ -121,7 +122,7 @@ SELECT json_object('steps_back', json_object(
   'buckets', json((SELECT json_group_array(json_object('label', label, 'characters', characters, 'surprisal', surprisal) ORDER BY ordering) FROM histogram)),
   'arms', json((SELECT json_group_array(json_object('arm', arm, 'n', n, 'accepted', accepted, 'median', median) ORDER BY arm) FROM totals))),
   'walkback_cost', json((SELECT json_group_array(json_object('arm', arm, 'n', n, 'unchanged', unchanged,
-    'mean_final', mean_final, 'mean_accepted', mean_accepted, 'mean_percent', mean_percent,
+    'mean_final', mean_final, 'mean_accepted', mean_accepted, 'mean_percent', mean_percent, 'mean_absolute', mean_absolute,
     'points', json(points)) ORDER BY arm) FROM cost_arms)),
   'problems', json_group_array(json_object('problem', problem_id,
   'characters', json(characters), 'surprisal', json(surprisal)))) AS result
