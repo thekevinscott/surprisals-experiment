@@ -87,6 +87,18 @@ WITH RECURSIVE documents AS MATERIALIZED (
       'final', final_score, 'accepted', accepted_score, 'percent', percent, 'absolute', absolute,
       'final_advice', final_advice, 'accepted_advice', accepted_advice) ORDER BY run_id) AS points
   FROM score_costs GROUP BY arm
+), length_costs AS (
+  SELECT *, length(final_advice) AS final_chars, length(accepted_advice) AS accepted_chars
+  FROM score_costs WHERE arm = 'surprisal'
+), length_arm AS (
+  SELECT json_object('arm', 'surprisal_length', 'n', count(*),
+    'unchanged', count(*) FILTER (WHERE accepted_chars = final_chars),
+    'mean_final', avg(final_chars), 'mean_accepted', avg(accepted_chars),
+    'mean_absolute', avg(accepted_chars - final_chars),
+    'points', json_group_array(json_object('run', run_id, 'problem', problem_id, 'steps_back', steps_back,
+      'final', final_chars, 'accepted', accepted_chars, 'absolute', accepted_chars - final_chars,
+      'final_advice', final_advice, 'accepted_advice', accepted_advice) ORDER BY run_id)) AS value
+  FROM length_costs GROUP BY arm
 ), ranked AS (
   SELECT arm, steps_back, row_number() OVER (PARTITION BY arm ORDER BY steps_back) AS position,
     count(*) OVER (PARTITION BY arm) AS n
@@ -124,6 +136,7 @@ SELECT json_object('steps_back', json_object(
   'walkback_cost', json((SELECT json_group_array(json_object('arm', arm, 'n', n, 'unchanged', unchanged,
     'mean_final', mean_final, 'mean_accepted', mean_accepted, 'mean_percent', mean_percent, 'mean_absolute', mean_absolute,
     'points', json(points)) ORDER BY arm) FROM cost_arms)),
+  'walkback_length_cost', json((SELECT value FROM length_arm)),
   'problems', json_group_array(json_object('problem', problem_id,
   'characters', json(characters), 'surprisal', json(surprisal)))) AS result
 FROM pairs;

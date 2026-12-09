@@ -17,8 +17,8 @@ const scales = computed(() => Object.fromEntries(props.data.map(arm => {
 })))
 const value = point => props.absolute ? point.absolute : point.percent
 const mean = arm => props.absolute ? arm.mean_absolute : arm.mean_percent
-const colors = {characters:'#3b82f6', surprisal:'#f59e0b'}
-const unit = arm => arm === 'characters' ? 'characters' : 'bits'
+const colors = {characters:'#3b82f6', surprisal:'#f59e0b', surprisal_length:'#f59e0b'}
+const unit = arm => arm === 'surprisal' ? 'bits' : 'characters'
 const x = (value, arm) => {
   if (!props.absolute) return 300 + value / 125 * 1050
   const {min, max} = scales.value[arm.arm]
@@ -75,7 +75,7 @@ const jitter = run => {
   <figure class="walkback-cost-chart" :aria-label="title">
     <h2>{{ title }}</h2>
     <div class="plot">
-      <svg :viewBox="absolute ? '0 0 1400 460' : '0 0 1400 440'" role="group"
+      <svg :viewBox="absolute ? `0 0 1400 ${data.length * 230}` : '0 0 1400 440'" role="group"
         :aria-label="absolute ? 'Absolute change in advice score from final to accepted, separate axis per arm' : 'Percent increase in advice score from final to accepted, by arm'">
         <template v-if="!absolute">
         <g v-for="tick in [0,25,50,75,100,125]" :key="tick">
@@ -93,21 +93,21 @@ const jitter = run => {
             <line x1="300" x2="1350" :y1="y(index) + 55" :y2="y(index) + 55" stroke="var(--viewer-text)" />
             <text x="825" :y="y(index) + 110" text-anchor="middle" class="axis-label">Accepted − final ({{ unit(arm.arm) }}; each dot is one run)</text>
           </g>
-          <text x="65" :y="y(index) - 5" text-anchor="middle">{{ arm.arm === 'characters' ? 'Characters' : 'Surprisal' }}<tspan x="65" dy="24">({{ arm.n }} runs)</tspan></text>
+          <text x="65" :y="y(index) - 5" text-anchor="middle">{{ arm.arm === 'characters' ? 'Characters' : 'Surprisal' }}<tspan v-if="arm.arm === 'surprisal_length'" x="65" dy="24">(length)</tspan><tspan x="65" dy="24">({{ arm.n }} runs)</tspan></text>
           <text :x="absolute ? x(0, arm) - 26 : 274" :y="y(index) + 5" text-anchor="end" class="unchanged-label">{{ arm.unchanged }} unchanged</text>
           <circle :cx="x(0, arm)" :cy="y(index)" :r="Math.sqrt(42 + arm.unchanged * 14) * .8" :fill="colors[arm.arm]" stroke="white" :data-unchanged="arm.unchanged">
             <title>{{ arm.unchanged }} unchanged runs</title>
           </circle>
           <circle v-for="point in arm.points.filter(point => absolute ? point.absolute != null && point.absolute !== 0 : point.percent !== 0)" :key="point.run" :data-run="point.run" :data-percent="point.percent" :data-absolute="absolute ? point.absolute : undefined"
             class="jump-dot" role="button" tabindex="0" :aria-label="`Show ${tooltip(point, arm.arm)}`"
-            :aria-describedby="popup?.point.run === point.run ? popupId : undefined"
+            :aria-describedby="popup?.point.run === point.run && popup.arm === arm.arm ? popupId : undefined"
             @mouseenter="showPopup($event, point, arm.arm)" @mouseleave="hidePopup"
             @focus="showPopup($event, point, arm.arm)" @blur="hidePopup"
             @click="jump(point)" @keydown.enter.prevent="jump(point)" @keydown.space.prevent="jump(point)"
             :cx="x(value(point), arm)" :cy="y(index) + jitter(point.run)" r="6" :fill="colors[arm.arm]" stroke="white" />
           <template v-if="!absolute || arm.mean_absolute != null">
           <line :x1="x(mean(arm), arm)" :x2="x(mean(arm), arm)" :y1="y(index) - 55" :y2="y(index) + 55" stroke="#111" stroke-width="4" />
-          <text :x="x(mean(arm), arm) + 13" :y="y(index) - 62" class="average">average {{ absolute ? change(arm.mean_absolute, arm.arm) : `+${Math.round(arm.mean_percent)}%` }} (mean {{ Math.round(arm.mean_final) }} → {{ Math.round(arm.mean_accepted) }} {{ unit(arm.arm) }})</text>
+          <text :x="x(mean(arm), arm) + (absolute && x(mean(arm), arm) > 900 ? -13 : 13)" :text-anchor="absolute && x(mean(arm), arm) > 900 ? 'end' : undefined" :y="y(index) - 62" class="average">average {{ absolute ? change(arm.mean_absolute, arm.arm) : `+${Math.round(arm.mean_percent)}%` }} (mean {{ Math.round(arm.mean_final) }} → {{ Math.round(arm.mean_accepted) }} {{ unit(arm.arm) }})</text>
           </template>
         </g>
         <text v-if="!absolute" x="750" y="435" text-anchor="middle" class="axis-label">How much higher the accepted advice's score is than the final advice's (each dot is one run)</text>
