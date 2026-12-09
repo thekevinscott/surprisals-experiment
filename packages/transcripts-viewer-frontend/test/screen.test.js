@@ -102,7 +102,12 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
     for (const absolute of [false,true]) {
       const three=await renderToString(createSSRApp({render:()=>h(Chart,{data:[...data,density],absolute})}))
       assert.match(three,/viewBox="0 0 1400 690"/)
-      assert.equal((three.match(/class="[^\"]*\brow-axis\b[^\"]*"/g) ?? []).length,absolute?3:1)
+      assert.equal((three.match(/<figure\b/g) ?? []).length,1)
+      assert.equal((three.match(/<svg\b/g) ?? []).length,1)
+      const baselines=[...three.matchAll(/<line x1="300" x2="1350" y1="(\d+)" y2="\1"/g)].map(match=>Number(match[1]))
+      assert.deepEqual(baselines,[165,395,625])
+      assert.doesNotMatch(three,/y1="380"|How much higher the accepted advice/)
+      assert.equal((three.match(/class="[^\"]*\brow-axis\b[^\"]*"/g) ?? []).length,3)
       assert.match(three,/>\(bits\/char\)<\/tspan>/)
       assert.match(three,/0003 · runs\/c · 2 steps back · 1.00 → 0.50 bits\/char/)
       assert.match(three,absolute ? /average -0.25 bits\/char \(mean 1.50 → 1.25 bits\/char\)/ : /average -25% \(mean 1.50 → 1.25 bits\/char\)/)

@@ -7,6 +7,9 @@ const title = computed(() => props.absolute
 const popupId = computed(() => props.absolute ? 'walkback-absolute-popup' : 'walkback-cost-popup')
 // Presentation-only domains; differences and means are supplied by SQL.
 const scales = computed(() => Object.fromEntries(props.data.map(arm => {
+  if (!props.absolute && arm.arm !== 'surprisal_density') {
+    return [arm.arm, {min:0, max:125, ticks:[0,25,50,75,100,125]}]
+  }
   const values = arm.points.map(point => value(point)).filter(Number.isFinite)
   const low = Math.min(0, ...values), high = Math.max(0, ...values)
   const rough = (high - low || 1) / 5
@@ -19,13 +22,11 @@ const value = point => props.absolute ? point.absolute : point.percent
 const mean = arm => props.absolute ? arm.mean_absolute : arm.mean_percent
 const colors = {characters:'#3b82f6', surprisal:'#f59e0b', surprisal_density:'#f59e0b'}
 const unit = arm => arm === 'surprisal_density' ? 'bits/char' : arm === 'surprisal' ? 'bits' : 'characters'
-const independent = arm => props.absolute || arm?.arm === 'surprisal_density'
 const x = (value, arm) => {
-  if (!independent(arm)) return 300 + value / 125 * 1050
   const {min, max} = scales.value[arm.arm]
   return 300 + (value - min) / (max - min) * 1050
 }
-const y = index => props.absolute ? 110 + index * 230 : index < 2 ? 110 + index * 170 : 570
+const y = index => 110 + index * 230
 const score = (value, arm) => arm === 'surprisal_density'
   ? value.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})
   : Number(value.toFixed(1)).toLocaleString()
@@ -79,17 +80,10 @@ const jitter = run => {
   <figure class="walkback-cost-chart" :aria-label="title">
     <h2>{{ title }}</h2>
     <div class="plot">
-      <svg :viewBox="absolute || data.length > 2 ? `0 0 1400 ${data.length * 230}` : '0 0 1400 440'" role="group"
+      <svg :viewBox="`0 0 1400 ${data.length * 230}`" role="group"
         :aria-label="absolute ? 'Absolute change in advice score from final to accepted, separate axis per arm' : 'Percent increase in advice score from final to accepted, by arm'">
-        <template v-if="!absolute">
-        <g v-for="tick in [0,25,50,75,100,125]" :key="tick">
-          <line :x1="x(tick)" :x2="x(tick)" y1="0" y2="380" stroke="var(--viewer-border)" />
-          <text :x="x(tick)" y="407" text-anchor="middle">{{ tick ? '+' : '' }}{{ tick }}%</text>
-        </g>
-        <line x1="115" x2="1390" y1="380" y2="380" stroke="var(--viewer-text)" />
-        </template>
         <g v-for="(arm, index) in data" :key="arm.arm" :data-arm="arm.arm">
-          <g v-if="independent(arm)" class="row-axis" :class="{'density-axis': arm.arm === 'surprisal_density'}">
+          <g class="row-axis" :class="{'density-axis': arm.arm === 'surprisal_density'}">
             <g v-for="tick in scales[arm.arm].ticks" :key="tick">
               <line :x1="x(tick, arm)" :x2="x(tick, arm)" :y1="y(index) - 55" :y2="y(index) + 55" stroke="var(--viewer-border)" />
               <text :x="x(tick, arm)" :y="y(index) + 82" :text-anchor="tick === scales[arm.arm].max ? 'end' : 'middle'">{{ absolute ? change(tick, arm.arm) : percent(tick) }}</text>
@@ -98,23 +92,22 @@ const jitter = run => {
             <text x="825" :y="y(index) + 110" text-anchor="middle" class="axis-label">{{ absolute ? 'Accepted − final' : 'Percent change, accepted vs final' }} ({{ unit(arm.arm) }}; each dot is one run)</text>
           </g>
           <text x="65" :y="y(index) - 5" text-anchor="middle">{{ arm.arm === 'characters' ? 'Characters' : 'Surprisal' }}<tspan v-if="arm.arm === 'surprisal_density'" x="65" dy="24">(bits/char)</tspan><tspan x="65" dy="24">({{ arm.n }} runs)</tspan></text>
-          <text :x="independent(arm) ? x(0, arm) - 26 : 274" :y="y(index) + (arm.arm === 'surprisal_density' ? 45 : 5)" text-anchor="end" class="unchanged-label">{{ arm.unchanged }} unchanged</text>
+          <text :x="x(0, arm) - 26" :y="y(index) + (arm.arm === 'surprisal_density' ? 45 : 5)" text-anchor="end" class="unchanged-label">{{ arm.unchanged }} unchanged</text>
           <circle :cx="x(0, arm)" :cy="y(index)" :r="Math.sqrt(42 + arm.unchanged * 14) * .8" :fill="colors[arm.arm]" stroke="white" :data-unchanged="arm.unchanged">
             <title>{{ arm.unchanged }} unchanged runs</title>
           </circle>
-          <circle v-for="point in arm.points.filter(point => independent(arm) ? value(point) != null && value(point) !== 0 : point.percent !== 0)" :key="point.run" :data-run="point.run" :data-percent="point.percent" :data-absolute="absolute ? point.absolute : undefined"
+          <circle v-for="point in arm.points.filter(point => value(point) != null && value(point) !== 0)" :key="point.run" :data-run="point.run" :data-percent="point.percent" :data-absolute="absolute ? point.absolute : undefined"
             class="jump-dot" role="button" tabindex="0" :aria-label="`Show ${tooltip(point, arm.arm)}`"
             :aria-describedby="popup?.point.run === point.run && popup.arm === arm.arm ? popupId : undefined"
             @mouseenter="showPopup($event, point, arm.arm)" @mouseleave="hidePopup"
             @focus="showPopup($event, point, arm.arm)" @blur="hidePopup"
             @click="jump(point)" @keydown.enter.prevent="jump(point)" @keydown.space.prevent="jump(point)"
             :cx="x(value(point), arm)" :cy="y(index) + jitter(point.run)" r="6" :fill="colors[arm.arm]" stroke="white" />
-          <template v-if="!independent(arm) || mean(arm) != null">
+          <template v-if="mean(arm) != null">
           <line :x1="x(mean(arm), arm)" :x2="x(mean(arm), arm)" :y1="y(index) - 55" :y2="y(index) + 55" stroke="#111" stroke-width="4" />
-          <text :x="x(mean(arm), arm) + (independent(arm) && x(mean(arm), arm) > 900 ? -13 : 13)" :text-anchor="independent(arm) && x(mean(arm), arm) > 900 ? 'end' : undefined" :y="y(index) - 62" class="average">average {{ absolute ? change(arm.mean_absolute, arm.arm) : arm.arm === 'surprisal_density' ? percent(arm.mean_percent) : `+${Math.round(arm.mean_percent)}%` }} (mean {{ arm.arm === 'surprisal_density' ? score(arm.mean_final, arm.arm) : Math.round(arm.mean_final) }} → {{ arm.arm === 'surprisal_density' ? score(arm.mean_accepted, arm.arm) : Math.round(arm.mean_accepted) }} {{ unit(arm.arm) }})</text>
+          <text :x="x(mean(arm), arm) + (x(mean(arm), arm) > 900 ? -13 : 13)" :text-anchor="x(mean(arm), arm) > 900 ? 'end' : undefined" :y="y(index) - 62" class="average">average {{ absolute ? change(arm.mean_absolute, arm.arm) : arm.arm === 'surprisal_density' ? percent(arm.mean_percent) : `+${Math.round(arm.mean_percent)}%` }} (mean {{ arm.arm === 'surprisal_density' ? score(arm.mean_final, arm.arm) : Math.round(arm.mean_final) }} → {{ arm.arm === 'surprisal_density' ? score(arm.mean_accepted, arm.arm) : Math.round(arm.mean_accepted) }} {{ unit(arm.arm) }})</text>
           </template>
         </g>
-        <text v-if="!absolute" x="750" y="435" text-anchor="middle" class="axis-label">How much higher the accepted advice's score is than the final advice's (each dot is one run)</text>
       </svg>
     </div>
     <div v-if="popup" :id="popupId" ref="popupElement" class="advice-popup" role="tooltip"
