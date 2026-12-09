@@ -70,17 +70,16 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
     assert.doesNotMatch(html,/median|omitted|score-row|<table/)
     const absolute=await renderToString(createSSRApp({render:()=>h(Chart,{data,absolute:true})}))
     assert.match(absolute,/Cost of the walk-back: absolute change, final vs accepted/)
-    assert.equal((absolute.match(/class="[^\"]*\brow-axis\b[^\"]*"/g) ?? []).length,2)
+    assert.equal((absolute.match(/class="shared-axis"/g) ?? []).length,1)
     assert.equal((absolute.match(/data-run=/g) ?? []).length,2)
     assert.match(absolute,/1 unchanged/)
     assert.match(absolute,/average \+3.5 characters/)
     assert.match(absolute,/average \+2 bits/)
-    assert.match(absolute,/Accepted − final \(characters; each dot is one run\)/)
-    assert.match(absolute,/Accepted − final \(bits; each dot is one run\)/)
-    assert.match(absolute,/>\+8 characters<\/text>/)
-    assert.match(absolute,/>\+2 bits<\/text>/)
+    assert.match(absolute,/Accepted − final \(units shown per row\)/)
+    assert.match(absolute,/>\(bits\)<\/tspan>/)
+    assert.match(absolute,/>8<\/text>/)
     assert.match(absolute,/data-run="runs\/a"[^>]*cx="1218.75"/)
-    assert.match(absolute,/data-run="runs\/c"[^>]*cx="1350"/)
+    assert.match(absolute,/data-run="runs\/c"[^>]*cx="562.5"/)
     assert.doesNotMatch(absolute,/%/)
     const missing=await renderToString(createSSRApp({render:()=>h(Chart,{absolute:true,data:[{
       arm:'surprisal',n:1,unchanged:0,mean_absolute:null,points:[{absolute:null}],
@@ -94,7 +93,7 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
     const negative=await renderToString(createSSRApp({render:()=>h(Chart,{absolute:true,data:[{
       ...data[0],mean_absolute:-7,points:[{...data[0].points[0],absolute:-7}],
     }]})}))
-    assert.match(negative,/>-8 characters<\/text>/)
+    assert.match(negative,/>-8<\/text>/)
     assert.match(negative,/average -7 characters/)
     const density={arm:'surprisal_density',n:2,unchanged:1,mean_final:1.5,mean_accepted:1.25,mean_percent:-25,mean_absolute:-0.25,
       points:[{run:'runs/c',problem:'0003',steps_back:2,final:1,accepted:0.5,percent:-50,absolute:-0.5},
@@ -105,18 +104,22 @@ test('walk-back cost strip groups unchanged runs and shows all-run means with de
       assert.equal((three.match(/<figure\b/g) ?? []).length,1)
       assert.equal((three.match(/<svg\b/g) ?? []).length,1)
       const baselines=[...three.matchAll(/<line x1="300" x2="1350" y1="(\d+)" y2="\1"/g)].map(match=>Number(match[1]))
-      assert.deepEqual(baselines,[165,395,625])
+      assert.deepEqual(baselines,[625])
       assert.doesNotMatch(three,/y1="380"|How much higher the accepted advice/)
-      assert.equal((three.match(/class="[^\"]*\brow-axis\b[^\"]*"/g) ?? []).length,3)
+      assert.equal((three.match(/class="shared-axis"/g) ?? []).length,1)
+      assert.doesNotMatch(three,/row-axis/)
+      const zeros=[...three.matchAll(/<circle cx="([^"]+)"[^>]*data-unchanged=/g)].map(match=>match[1])
+      assert.equal(zeros.length,3)
+      assert.equal(new Set(zeros).size,1)
       assert.match(three,/>\(bits\/char\)<\/tspan>/)
       assert.match(three,/0003 · runs\/c · 2 steps back · 1.00 → 0.50 bits\/char/)
       assert.match(three,absolute ? /average -0.25 bits\/char \(mean 1.50 → 1.25 bits\/char\)/ : /average -25% \(mean 1.50 → 1.25 bits\/char\)/)
       const row=three.slice(three.indexOf('data-arm="surprisal_density"'))
       assert.match(row,/1 unchanged/)
       assert.equal((row.match(/data-run=/g) ?? []).length,1)
-      assert.match(row,absolute ? /-0.50 bits\/char/ : /-50%/)
+      assert.match(three,absolute ? />-2<\/text>/ : />-50%<\/text>/)
       assert.doesNotMatch(row,/\+-|NaN|Infinity|\(length\)/)
-      assert.match(row,/data-run="runs\/c"[^>]*cx="300"/)
+      assert.match(row,absolute ? /data-run="runs\/c"[^>]*cx="457.5"/ : /data-run="runs\/c"[^>]*cx="300"/)
       const missingDensity=await renderToString(createSSRApp({render:()=>h(Chart,{absolute,data:[{
         ...density,mean_final:null,mean_accepted:null,mean_absolute:null,mean_percent:null,
         points:[{...density.points[0],final:null,accepted:null,absolute:null,percent:null}],
