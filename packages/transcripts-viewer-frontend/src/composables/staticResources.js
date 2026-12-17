@@ -38,7 +38,7 @@ export async function staticJson(url, signal) {
   const bytes = new Uint8Array(await result.arrayBuffer())
   const offset = result.status === 206 ? first : 0
   if (bytes.length < last - offset) throw Error('Transcript is shorter than the snapshot')
-  const decoder = new TextDecoder()
+  const decoder = new TextDecoder('utf-8', {ignoreBOM: true})
   return {blocks: blocks.map(({index, start, end}) => ({index, raw: decoder.decode(bytes.slice(start - offset, end - offset))}))}
 }
 
@@ -55,7 +55,7 @@ export async function staticFile(url, signal) {
 export async function staticText(url, signal) {
   const file = await staticFile(url, signal)
   if ('text' in file) return file.text // directory listing, never a source body
-  return (await response(file.url, {signal})).text()
+  return new TextDecoder('utf-8', {ignoreBOM: true}).decode(await (await response(file.url, {signal})).arrayBuffer())
 }
 
 export const rawFileUrl = async (url, signal) => isStatic ? (await staticFile(url, signal)).url : url

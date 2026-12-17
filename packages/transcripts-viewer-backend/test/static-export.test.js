@@ -11,7 +11,7 @@ test('static snapshot keeps lazy API shapes and exact source bytes across ranged
   t.after(()=>rm(root,{recursive:true,force:true}))
   const put=async(path,value)=>{const file=join(root,path);await mkdir(dirname(file),{recursive:true});await writeFile(file,typeof value==='string'?value:JSON.stringify(value))}
   const source='windows/0/forks/0/u/transcript.jsonl',sample='windows/0/forks/0/turns/0/ts/0'
-  const lines=['{"role":"system","content":"repeated π 🍊"}\r','','{"role":"system","content":"repeated π 🍊"}',
+  const lines=['\uFEFF','{"role":"system","content":"repeated π 🍊"}\r','','{"role":"system","content":"repeated π 🍊"}',
     '{"role":"assistant","content":"incomplete","_complete":false}','  ','{"role":','']
   const raw=Buffer.from(lines.join('\n')),prefix='runs/static-test/'
   const files={
@@ -36,8 +36,8 @@ test('static snapshot keeps lazy API shapes and exact source bytes across ranged
   assert.ok(!JSON.stringify(diagram).includes('repeated'))
   assert.equal((await read('/api/runs/static-test/'+sample)).attempts[0].tests.cases[0].stdout,'detail only')
   const metadata=await read('/api/runs/static-test/transcripts/'+source)
-  assert.equal(metadata.total,6)
-  assert.deepEqual(metadata.blocks.map(b=>b.type),['system','','system','assistant','',''])
+  assert.equal(metadata.total,7)
+  assert.deepEqual(metadata.blocks.map(b=>b.type),['','system','','system','assistant','',''])
   assert.ok(!JSON.stringify(metadata).includes('repeated'))
   const original=globalThis.fetch,requests=[]
   t.after(()=>{globalThis.fetch=original})
