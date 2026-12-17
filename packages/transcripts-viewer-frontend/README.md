@@ -29,8 +29,11 @@ appears as one table rather than rows arriving separately. The server checks
 subscribed resources two seconds after each read finishes and emits only changed
 snapshots. Reads never overlap for the same resource. Reconnecting receives
 current snapshots. This avoids a recursive filesystem watch of the large dataset. Closed panels do not fetch their contents. No restart
-or data embedding is needed. Static data export
-(`--build`) has been removed; `pnpm run build` only compiles the frontend code.
+or data embedding is needed in live mode. `pnpm run build` compiles the live frontend.
+For a backend-free GitHub Pages snapshot with lazy Hugging Face source files, see
+[static preparation and publishing](../../scripts/static-viewer/README.md).
+The separate `build:static` command selects static transport; the old `--build`
+CLI option remains removed.
 
 API endpoints:
 - `GET /api/events?resources=["/api/runs",…]`: multiplexed `resource` events containing `{url,data}` (URL-encode the JSON array).

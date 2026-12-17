@@ -18,7 +18,7 @@ import {createRunChartData} from './graphs.js'
 const data=reactive({rows:[],warnings:[]})
 const loading=ref(false),error=ref('')
 const now=ref(Date.now())
-const clock=setInterval(()=>{now.value=Date.now()},1000)
+const clock=isStatic ? null : setInterval(()=>{now.value=Date.now()},1000)
 onUnmounted(()=>clearInterval(clock))
 const sortField=useJsonQuery('sort','problem'),sortOrder=useJsonQuery('order',1)
 const dashboardRows=computed(()=>data.rows.map(row=>({...row,awsCost:awsCost(row,now.value)})))
@@ -32,6 +32,10 @@ import Dialog from 'primevue/dialog'
 import TranscriptViewer from './components/TranscriptViewer.vue'
 import {filePreview,closeFile,stepUTurn,restoreModals} from './composables/filePreview.js'
 import {connected} from './composables/liveUpdates.js'
+import {isStatic,staticJson} from './composables/staticResources.js'
+import RawFileLink from './components/RawFileLink.vue'
+const snapshot=ref(null)
+if(isStatic)staticJson('/snapshot').then(value=>{snapshot.value=value;now.value=Date.parse(value.created)}).catch(e=>{error.value=e.message})
 import {useRoute,useRouter} from 'vue-router'
 import ForkDiagram from './components/ForkDiagram.vue'
 import ContentPanel from './components/ContentPanel.vue'
@@ -112,14 +116,14 @@ const time = seconds => seconds == null ? '—' : `${Math.floor(seconds / 3600)}
 </script>
 
 <template>
-  <header class="viewer-toolbar"><ThemeSelect /></header>
+  <header class="viewer-toolbar"><ThemeSelect /><span v-if="isStatic" role="status">Static snapshot {{ snapshot?.created }} · updates require republishing</span></header>
   <RunpodCost :now="now" :show-total="!target && !fileRoute && tab === 'dashboard'" />
   <Dialog :pt="{transition:{css:false}}" :visible="!!filePreview" @update:visible="value=>{if(!value)closeFile()}" modal :header="filePreview?.title ?? filePreview?.name" class="file-modal" :style="{width:'calc(100vw - 32px)',height:'calc(100dvh - 32px)',maxHeight:'calc(100dvh - 32px)',margin:'16px'}" :draggable="false" :dismissable-mask="false">
     <template v-if="filePreview?.kind==='advice'" #header>
       <div class="advice-modal-heading"><span class="p-dialog-title">{{ filePreview.title }}</span><button type="button" :aria-pressed="showAdviceDiff" :disabled="filePreview.comparisonText==null" :title="filePreview.comparisonText==null?'No previous advice available for this fork':undefined" @click="showAdviceDiff=!showAdviceDiff">Show diff</button></div>
     </template>
     <template #closebutton="{ closeCallback }">
-      <a v-for="file in (filePreview?.rawFiles ?? [{url:filePreview?.src,source:filePreview?.name}])" :key="file.url" :href="file.url" target="_blank" rel="noopener" class="modal-action" :aria-label="`Open raw file in new tab: ${file.source}`" :title="`Open raw file: ${file.source}`">↗</a>
+      <RawFileLink v-for="file in (filePreview?.rawFiles ?? [{url:filePreview?.src,source:filePreview?.name}])" :key="file.url" :url="file.url" :source="file.source" />
       <button type="button" class="modal-action" aria-label="Close" @click="closeCallback">×</button>
     </template>
     <div ref="modalBody">

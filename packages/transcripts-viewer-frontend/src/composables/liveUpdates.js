@@ -2,6 +2,7 @@
 // the subscription, and the server sends complete snapshots only when changed.
 import {ref} from 'vue'
 import {ResourceStream} from './resourceStream.js'
+import {isStatic} from './staticResources.js'
 const subscribers=new Set(),snapshots=new Map()
 export const connected=ref(true)
 let stream,scheduled=false,current=''
@@ -37,6 +38,10 @@ function reconcile(){
 }
 function schedule(){if(!scheduled){scheduled=true;queueMicrotask(reconcile)}}
 export function watchData(urls,load,{signal,onData,onError}) {
+  if(isStatic){
+    if(!signal.aborted)Promise.resolve().then(()=>load(signal)).then(value=>{if(!signal.aborted)onData(value)},error=>{if(!signal.aborted)onError(error)})
+    return
+  }
   let running=false,dirty=false
   async function refresh(){
     dirty=true
