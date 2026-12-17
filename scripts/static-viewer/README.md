@@ -89,12 +89,20 @@ Source URLs returning 404 also surface an error without a retry loop.
 ## GitHub Pages
 
 `.github/workflows/static-viewer.yml` tests both packages and both builds on PRs.
-Its manual run prepares the selected public bank and uploads a `github-pages`
-artifact for review. It has **no deploy job and no Pages write permission**.
-After explicit hosting approval, configure Pages to use GitHub Actions and add a
-`deploy-pages` job/environment to publish that artifact. No hosting is enabled by
-this implementation. For an archived selection, publish and verify its unpacked
-files first and pass the artifact commit SHA to the manual workflow.
+Set Settings → Pages → Source to **GitHub Actions**. A manual run on `main`
+prepares the selected public bank and deploys the resulting artifact after tests
+and builds pass. PRs only verify code; manual runs on other branches produce an
+artifact without deploying. Only the deployment job has Pages write permission,
+and it uses the `github-pages` environment's branch protection rules.
+
+```sh
+gh workflow run static-viewer.yml --ref main
+```
+
+The site is published at `https://thekevinscott.github.io/surprisals-experiment/`.
+For an archived selection, publish and verify its unpacked files first and pass
+`-f artifact_revision=FULL_COMMIT_SHA` to the manual workflow. The checked-in
+selection remains the one-run preview described above.
 
 ## Verification
 
