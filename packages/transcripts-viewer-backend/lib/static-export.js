@@ -12,7 +12,7 @@ export async function exportStatic(directory, output) {
   if (sources.version !== 1) throw Error('Unsupported prepared bank version')
   const app = createApi(directory), transcript = createTranscriptReader()
   const put = async (url, value) => {
-    const path = join(output, 'data', `${url}.json`)
+    const path = join(output, 'data', `${decodeURIComponent(url)}.json`)
     await mkdir(dirname(path), {recursive: true})
     await writeFile(path, JSON.stringify(value))
   }

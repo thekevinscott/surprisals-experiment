@@ -18,6 +18,7 @@ test('static snapshot keeps lazy API shapes and exact source bytes across ranged
     'run.json':{created:'2026-01-01T00:00:00Z',invocations:[{started:'2026-01-01T00:00:00Z',ended:'2026-01-01T00:01:00Z',exit_code:0}]},
     'settings.json':{problem_dir:'/private/not-for-export',cap_strategy:'characters',fork_turns:1,t_samples:1},
     [source]:raw.toString(),
+    [sample+'/attempts/0/transcripts/session/a #%.jsonl']:raw.toString(),
     'windows/0/window.json':{},'windows/0/forks/0/fork.json':{},
     'windows/0/forks/0/turns/0/metadata.json':{advice:'advices/abc'},
     'advices/abc/advice.txt':'advice\r\n','advices/abc/advice.json':{score:8},
@@ -36,6 +37,7 @@ test('static snapshot keeps lazy API shapes and exact source bytes across ranged
   assert.ok(!JSON.stringify(diagram).includes('repeated'))
   assert.equal((await read('/api/runs/static-test/'+sample)).attempts[0].tests.cases[0].stdout,'detail only')
   const metadata=await read('/api/runs/static-test/transcripts/'+source)
+  assert.equal((await read('/api/runs/static-test/transcripts/'+sample+'/attempts/0/transcripts/session/a #%.jsonl')).total,7,'static servers decode escaped URL paths before reading filenames')
   assert.equal(metadata.total,7)
   assert.deepEqual(metadata.blocks.map(b=>b.type),['','system','','system','assistant','',''])
   assert.ok(!JSON.stringify(metadata).includes('repeated'))
