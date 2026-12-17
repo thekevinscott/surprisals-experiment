@@ -1,8 +1,8 @@
+import {request,readResponse} from './request.js'
 import {shallowRef,watch} from 'vue'
 import {useJsonQuery,clearQueries} from './queryState.js'
 import {turnSummary} from './outcomes.js'
 import {fileLink,resolveFile} from '../router.js'
-import {fetchJson} from './api.js'
 
 export const filePreview=shallowRef(null)
 const modal=useJsonQuery('modal',null)
@@ -32,17 +32,17 @@ export function restoreModals() {
       preview.rawFiles=preview.files?.slice(0,1)??[{url:preview.src,source:preview.name}]
       if(preview.kind==='transcript')preview.source=file.source
       if(preview.turn){
-        const {diagram}=await fetchJson(root),target=preview.turn
+        const {diagram}=await request(root,{},response=>readResponse(response,'json')),target=preview.turn
         const fork=diagram.find(w=>w.id===target.window)?.forks.find(f=>f.id===target.fork)
-        let turns=[...(fork?.parallel??[]),...(fork?.solo??[])].map(turn=>({...turn,solo:fork.solo.includes(turn)})).sort((a,b)=>a.id-b.id)
-        if(preview.kind==='advice')turns=turns.filter(turn=>turn.advice!=null)
+        const turns=preview.kind==='advice'?fork.adviceNavigation:fork.navigation
         const turn=turns.find(t=>t.id===target.id)
         if(!turn)throw Error('Turn no longer available')
         preview.uTurnId=turn.id;preview.turnMetadata=turn.metadata
-        preview.uNavigation=()=>({window:target.window,fork:target.fork,turn:turn.id,turns})
+        preview.uNavigation=()=>({window:target.window,fork:target.fork,turn:turn.id,turns,adviceTurns:fork.adviceNavigation})
         if(preview.kind==='advice')Object.assign(preview,advicePreview(preview))
       } else if(preview.src?.endsWith('/advice.txt')) {
-        preview.tokens=await fetchJson(preview.src.replace(/advice\.txt$/,'advice.json')).then(value=>value.tokens).catch(()=>undefined)
+        const metadata=await request(preview.src.replace(/advice\.txt$/,'advice.json'),{},response=>response.ok?response.json():null)
+        if(metadata)preview.tokens=metadata.tokens
       }
       if(sequence===restoreSequence)filePreview.value=preview
     }catch(error){if(sequence===restoreSequence)filePreview.value={...preview,restoreError:error.message}}
@@ -69,9 +69,9 @@ export function openTranscript(preview,file=preview.files[0]) {
 }
 let adviceTransition=0
 function advicePreview({sourceUrl,uNavigation,uTurnId,previousText}) {
-  const navigation=()=>{const context=uNavigation();return {...context,turns:context.turns.filter(turn=>turn.advice!=null)}}
+  const navigation=()=>{const context=uNavigation();return {...context,turns:context.adviceTurns}}
   const context=navigation(),id=uTurnId??context.turn,turn=context.turns.find(turn=>turn.id===id)
-  const comparison=context.turns[context.turns.findIndex(t=>t.id===id)-1]
+  const comparison=turn.previousAdvice
   const route=resolveFile(sourceUrl(turn.adviceSource))
   const src=route.src,name=route.name
   return {kind:'advice',src,name,sourceUrl,uNavigation:navigation,uTurnId:id,previousText,highlightId:++adviceTransition,

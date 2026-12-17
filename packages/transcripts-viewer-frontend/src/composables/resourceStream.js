@@ -1,3 +1,4 @@
+import {request} from './request.js'
 // A single POST SSE connection avoids URL-size and browser connection limits
 // as a live run accumulates samples and visible transcript blocks.
 export class ResourceStream {
@@ -18,7 +19,7 @@ export class ResourceStream {
   async connect() {
     while(!this.closed){
       try {
-        const response=await fetch('/api/events',{
+        const response=await request('/api/events',{
           method:'POST',headers:{'Content-Type':'application/json',Accept:'text/event-stream'},
           body:JSON.stringify({resources:this.resources}),signal:this.controller.signal,
         })

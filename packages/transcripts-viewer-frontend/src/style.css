@@ -22,7 +22,7 @@
   color:var(--viewer-text);background:var(--viewer-gray);font-synthesis:none;
 }
 :root.app-dark { color-scheme:dark; }
-.viewer-toolbar { height:40px;display:flex;align-items:center;padding:4px 8px; }
+.viewer-toolbar { position:absolute;top:8px;right:8px;z-index:1; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 main { padding: 8px; }
@@ -93,6 +93,7 @@ a { color: var(--viewer-link); }
 .file-modal .p-dialog-header { padding: 8px 16px; }
 .file-modal .p-dialog-title { font-size: 14px; overflow-wrap: anywhere; }
 .file-modal .p-dialog-content { padding: 0 16px 16px; flex: 1; }
+.p-dialog-close-button { --p-button-icon-only-width: 28px; }
 
 @media (max-width: 800px) {
   .drilldown-header { gap:8px;padding:8px; }

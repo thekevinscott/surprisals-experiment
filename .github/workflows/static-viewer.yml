@@ -7,17 +7,15 @@ on:
       - 'scripts/static-viewer/**'
       - '.github/workflows/static-viewer.yml'
   workflow_dispatch:
-    inputs:
-      artifact_revision:
-        description: 'Pinned HF commit with unpacked archive files (optional for direct runs)'
-        required: false
-        type: string
 
 permissions:
   contents: read
 
 jobs:
   verify:
+    permissions:
+      contents: read
+      pages: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -37,18 +35,15 @@ jobs:
       - run: pnpm -C packages/transcripts-viewer-frontend test
       - run: python3 -m unittest discover -s scripts/static-viewer -v
       - run: pnpm -C packages/transcripts-viewer-frontend run build
+      - name: Read Pages base path
+        id: pages
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/configure-pages@v5
       - run: pnpm -C packages/transcripts-viewer-frontend run build:static
         env:
-          VIEWER_BASE: /${{ github.event.repository.name }}/
-      - name: Prepare pinned public bank
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          ARTIFACT_REVISION: ${{ inputs.artifact_revision }}
-        run: |
-          args=()
-          if [ -n "$ARTIFACT_REVISION" ]; then args+=(--artifact-revision "$ARTIFACT_REVISION"); fi
-          python3 scripts/static-viewer/prepare.py scripts/static-viewer/snapshot.json "$RUNNER_TEMP/viewer-bank" "${args[@]}"
-          node packages/transcripts-viewer-backend/bin/export-static.js "$RUNNER_TEMP/viewer-bank" packages/transcripts-viewer-frontend/dist
+          VIEWER_BASE: ${{ steps.pages.outputs.origin && format('{0}/', steps.pages.outputs.base_path) || format('/{0}/', github.event.repository.name) }}
+      - name: Include pinned public snapshot
+        run: cp scripts/static-viewer/snapshot.json packages/transcripts-viewer-frontend/dist/snapshot.json
       - name: Upload Pages artifact
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@v3
