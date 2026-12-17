@@ -2,6 +2,7 @@ import {shallowRef,watch} from 'vue'
 import {useJsonQuery,clearQueries} from './queryState.js'
 import {turnSummary} from './outcomes.js'
 import {fileLink,resolveFile} from '../router.js'
+import {fetchJson} from './api.js'
 
 export const filePreview=shallowRef(null)
 const modal=useJsonQuery('modal',null)
@@ -31,9 +32,7 @@ export function restoreModals() {
       preview.rawFiles=preview.files?.slice(0,1)??[{url:preview.src,source:preview.name}]
       if(preview.kind==='transcript')preview.source=file.source
       if(preview.turn){
-        const response=await fetch(root)
-        if(!response.ok)throw Error(`Cannot restore turn: HTTP ${response.status}`)
-        const {diagram}=await response.json(),target=preview.turn
+        const {diagram}=await fetchJson(root),target=preview.turn
         const fork=diagram.find(w=>w.id===target.window)?.forks.find(f=>f.id===target.fork)
         let turns=[...(fork?.parallel??[]),...(fork?.solo??[])].map(turn=>({...turn,solo:fork.solo.includes(turn)})).sort((a,b)=>a.id-b.id)
         if(preview.kind==='advice')turns=turns.filter(turn=>turn.advice!=null)
@@ -43,8 +42,7 @@ export function restoreModals() {
         preview.uNavigation=()=>({window:target.window,fork:target.fork,turn:turn.id,turns})
         if(preview.kind==='advice')Object.assign(preview,advicePreview(preview))
       } else if(preview.src?.endsWith('/advice.txt')) {
-        const response=await fetch(preview.src.replace(/advice\.txt$/,'advice.json'))
-        if(response.ok)preview.tokens=(await response.json()).tokens
+        preview.tokens=await fetchJson(preview.src.replace(/advice\.txt$/,'advice.json')).then(value=>value.tokens).catch(()=>undefined)
       }
       if(sequence===restoreSequence)filePreview.value=preview
     }catch(error){if(sequence===restoreSequence)filePreview.value={...preview,restoreError:error.message}}

@@ -15,14 +15,16 @@ test('every real transcript line renders raw without dropping or rewriting any f
     const {default:Record}=await server.ssrLoadModule('/src/components/TranscriptRecord.vue')
     const raw=await readFile(new URL('./fixtures/lucky-sunset-u.jsonl',import.meta.url),'utf8')
     const lines=raw.split('\n');if(lines.at(-1)==='')lines.pop()
-    lines.push('', 'broken', '{"type":"session","version":3}', '{"type":"message","message":{"role":"system","sections":[{"text":"system prompt"}]}}')
+    lines.push('', '  ', '{"role":', '{"role":"system","content":"repeated"}', '{"role":"system","content":"repeated"}', 'broken', '{"type":"session","version":3}', '{"type":"message","message":{"role":"system","sections":[{"text":"system prompt"}]}}')
     for(const [index,line] of lines.entries()){
       const html=await renderToString(createSSRApp({render:()=>h(Record,{label:String(index+1),message:{raw:line,source:'u/transcript.jsonl',line:index+1},contentOnly:true})}))
       const body=decode(html.match(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/)?.[1]??'')
       assert.equal(body,line,`physical line ${index+1} remains verbatim`)
       assert.ok(!html.includes('data-source='),'records do not repeat a transcript file entry')
       assert.ok(!html.includes('data-line='),'records do not expose a per-block source action')
-      if(line.startsWith('{'))assert.deepEqual(JSON.parse(body),JSON.parse(line),'every source key remains visible')
+      let record
+      try{record=JSON.parse(line)}catch{}
+      if(record)assert.deepEqual(JSON.parse(body),record,'every source key remains visible')
     }
   }finally{await server.close()}
 })

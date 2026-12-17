@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node bin/transcripts-viewer.js",
     "build": "vite build",
+    "build:static": "VITE_STATIC_VIEWER=true vite build",
     "test": "node --test"
   },
   "dependencies": {
