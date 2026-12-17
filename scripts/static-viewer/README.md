@@ -41,6 +41,7 @@ opens it read-only, reuses one connection, and calls the existing API/SQL querie
 It never changes experimental data, scoring semantics, or the live viewer.
 
 ```sh
+# Use Node 24.14.0, matching the live viewer and CI (including its SQLite version).
 pnpm -C packages/transcripts-viewer-backend install --frozen-lockfile
 node --max-old-space-size=8192 packages/transcripts-viewer-backend/bin/export-static.js \
   /path/to/experiments/surprisal /path/to/viewer.db /tmp/viewer-snapshot
