@@ -6,11 +6,12 @@
   "scripts": {
     "dev": "node bin/transcripts-viewer.js",
     "build": "vite build",
-    "build:static": "VITE_STATIC_VIEWER=true vite build",
-    "test": "node --test"
+    "test": "node --test",
+    "build:static": "VITE_STATIC_VIEWER=true vite build"
   },
   "dependencies": {
     "@primeuix/themes": "^3.1.1",
+    "@tanstack/vue-virtual": "^3.13.52",
     "@vueuse/core": "^15.0.0",
     "@vueuse/router": "^15.0.0",
     "diff": "^9.0.0",

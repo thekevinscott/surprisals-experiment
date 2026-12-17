@@ -1,122 +1,85 @@
-# Static transcript viewer
+# Static Advice viewer
 
-This builds the existing Vue viewer for a static HTTP server, including GitHub
-Pages project paths. Fastify and DirSQL run **only during preparation** to generate
-the same summaries, graphs, run diagrams and sample responses used by live mode.
-The browser loads those JSON snapshots on demand. Original transcript/code files
-stay on Hugging Face; visible transcript blocks request byte ranges from pinned
-original files. It never downloads a run archive in the browser.
+The static build uses the same Vue screens as the local viewer: Dashboard,
+Graphs, Advice, Studies, run/window/fork navigation, problem files, T samples,
+and transcript modals. The source UI was brought over from the running
+`phase2-prep` viewer at `d18b766`. The published snapshot covers the 100 search
+runs / 50 problems and the phase-two results present in that viewer database.
 
-The checked-in `snapshot.json` deliberately selects one publicly downloadable
-search run for a reproducible preview, **not the full experiment**. Set its `runs`
-array to the search runs you intend to publish. Run IDs must be unique. Phase2's
-aggregate invocation layout is not a search run and is rejected when it lacks
-`settings.json`; select the banked search runs instead.
+The browser needs only static hosting. It reads immutable, revision-pinned
+Hugging Face artifacts. Per-run indexes locate individual gzip members inside
+binary bundles; HTTP Range requests fetch only the selected response, original
+transcript record, code file, or test output. No visitor downloads a run archive
+or opens a database. Hash routes such as `#/advice` survive refreshes and work
+under a GitHub Pages project path or a custom-domain root.
 
-## Build and preview
+## Build the published snapshot
 
-Requires Node 22.12+ (CI uses 24), pnpm, Python 3.12+, and `zstd` for archived runs.
-Run from the repository root:
+`snapshot.json` is the complete public snapshot descriptor, including its pinned
+HF revision. A clean public build needs no local experiment files or credentials:
 
 ```sh
-pnpm -C packages/transcripts-viewer-backend install --frozen-lockfile
 pnpm -C packages/transcripts-viewer-frontend install --frozen-lockfile
-python3 scripts/static-viewer/prepare.py scripts/static-viewer/snapshot.json /tmp/viewer-bank
 VIEWER_BASE=/surprisals-experiment/ pnpm -C packages/transcripts-viewer-frontend run build:static
-node packages/transcripts-viewer-backend/bin/export-static.js /tmp/viewer-bank packages/transcripts-viewer-frontend/dist
-mkdir -p /tmp/viewer-site/surprisals-experiment
-cp -a packages/transcripts-viewer-frontend/dist/. /tmp/viewer-site/surprisals-experiment/
-python3 -m http.server 8080 --directory /tmp/viewer-site
+cp scripts/static-viewer/snapshot.json packages/transcripts-viewer-frontend/dist/snapshot.json
+python3 -m http.server 8080 --directory packages/transcripts-viewer-frontend/dist
 ```
 
-Open `http://localhost:8080/surprisals-experiment/`. Hash routes, run/window/fork/turn
-links, file links and restored modals retain their existing format. Refreshing a
-hash deep link needs no server rewrite. `VIEWER_BASE=/` builds for a domain root.
-Always build **before** exporting: Vite clears `dist`. Use a new preparation
-output directory each time to avoid mixing revisions. Only `dist` is published;
-never publish the preparation directory.
+For a local preview use `VIEWER_BASE=/`; for the custom domain also use `/`.
+`pnpm run build` keeps live mode. The static build does not open an SSE
+connection or poll for unpublished run changes. Results are frozen at the
+snapshot timestamp. “Guess the arm” answers and notes stay in each visitor's
+browser; they are not submitted to researchers. Existing personal pilot
+responses are excluded from snapshot artifacts.
 
-The normal `pnpm run build` and `transcripts-viewer /path/to/experiment` retain
-live mode. Static mode makes no `/api/events` requests and does not reconnect or
-poll. The banner identifies the snapshot time; time/cost estimates are frozen at
-that time. A run labeled Open means it was open in the recorded artifacts, not
-that this page is following a running process. New local data cannot appear until
-banked and republished. To update, select a new full HF commit SHA, prepare again,
-build, export and replace the static site as one artifact. Both source and
-unpacked-artifact URLs are pinned, never `resolve/main`.
+## Prepare an updated snapshot
 
-## Mixed bank layout and archives
-
-Preparation checks both `EXPERIMENT/RUN/` and `EXPERIMENT/runs/RUN/`, accepting an
-individual-file layout only when it contains `run.json`. Advice-only directories
-are not mistaken for full runs. Otherwise it downloads `EXPERIMENT/RUN.tar.zst`
-**once at preparation time**, safely extracts an allowlist of viewer artifacts,
-and stages their original bytes under:
-
-```
-viewer-artifacts/SOURCE_COMMIT/EXPERIMENT/RUN/...
-```
-
-Without a published artifact revision, preparation exits with an explicit error,
-leaves `upload/` and `upload-plan.json` for review, and does **not** write
-`sources.json`. Review that bundle before the following explicit publication
-step. It requires a maintainer's HF write credential on the preparation machine;
-no credentials are shipped to the browser or needed by visitors.
+Use the persisted database produced by the existing viewer's DirSQL ingestion,
+with its associated experiment directory and study inputs. Do not point an
+initialization or schema-refresh command at the live database. This exporter
+opens it read-only, reuses one connection, and calls the existing API/SQL queries.
+It never changes experimental data, scoring semantics, or the live viewer.
 
 ```sh
-# Explicit publication action; does not modify the original bank paths.
-uv run scripts/static-viewer/publish.py /tmp/viewer-bank
-# Use the printed full commit SHA, and a fresh output directory:
-python3 scripts/static-viewer/prepare.py scripts/static-viewer/snapshot.json /tmp/viewer-bank-published \
-  --artifact-revision FULL_COMMIT_SHA
+# Use Node 24.14.0, matching the live viewer and CI (including its SQLite version).
+pnpm -C packages/transcripts-viewer-backend install --frozen-lockfile
+node --max-old-space-size=8192 packages/transcripts-viewer-backend/bin/export-static.js \
+  /path/to/experiments/surprisal /path/to/viewer.db /tmp/viewer-snapshot
 ```
 
-The publisher verifies the reviewed file hashes, adds only new artifact paths,
-refuses to replace differing existing bytes, and uses the parent commit as a
-concurrency guard. Preparation then downloads and compares each published
-artifact's SHA256 against its original archive member before permitting an
-export. Existing bank data is never deleted or overwritten. A failed upload can
-be retried: already published identical files are verified and skipped.
+The exporter copies stored transcript record text and source-file content without
+reconstructing contexts, deduplicating prompts, or omitting incomplete/blank
+records. Each record retains its original order. Unicode chunk boundaries match
+the live SQLite API. Test output and all summary data retain the existing SQL
+response shapes. Validate the result against the actual live pages and original
+source files before publication. `snapshot.json` is written only after every
+shard completes. The exporter can resume completed shards in the same output
+directory; use a fresh directory if the database or exporter changes.
 
-Preparation reads only the public pinned bank, never a developer's experiment
-folder or `settings.problem_dir`. It ignores environment/dotfiles, git patches,
-locks, and unrelated artifacts. Raw originals retain their recorded contents;
-inspect the review bundle before publishing it. Problem files are available only
-when banked under `problem/{question.txt,input_output.json,solutions.json}`. Missing
-files show an error rather than falling back to an unpublished machine path.
-Source URLs returning 404 also surface an error without a retry loop.
+Publication uses a new content-addressed prefix in the existing public HF bank.
+It never replaces or deletes earlier bank files. The maintainer needs an HF write
+credential only during this step; no token enters the build or browser:
+
+```sh
+uv run scripts/static-viewer/publish-snapshot.py \
+  /tmp/viewer-snapshot scripts/static-viewer/snapshot.json
+```
+
+The publisher hashes every output and records the committed HF revision in the
+descriptor. Verify remote byte ranges/CORS and browser flows at that revision,
+then commit the descriptor. The earlier `prepare.py` / `publish.py` tools remain
+available for converting the bank's original mixed direct/archive layout; they
+are not used to build the current published viewer.
 
 ## GitHub Pages
 
-`.github/workflows/static-viewer.yml` tests both packages and both builds on PRs.
-Set Settings → Pages → Source to **GitHub Actions**. A manual run on `main`
-prepares the selected public bank and deploys the resulting artifact after tests
-and builds pass. PRs only verify code; manual runs on other branches produce an
-artifact without deploying. Only the deployment job has Pages write permission,
-and it uses the `github-pages` environment's branch protection rules.
+Choose **GitHub Actions** as the Pages source. Dispatch **Static transcript
+viewer** from `main`. It tests both packages, builds static assets, copies the
+pinned descriptor, and deploys with `actions/deploy-pages`. Pull requests run
+checks but do not publish. Pages' configured custom domain determines whether
+the build uses `/` or the repository subpath. A new data snapshot requires an
+explicit preparation, publication, descriptor update, and deployment.
 
 ```sh
 gh workflow run static-viewer.yml --ref main
 ```
-
-The site is published at `https://thekevinscott.github.io/surprisals-experiment/`.
-For an archived selection, publish and verify its unpacked files first and pass
-`-f artifact_revision=FULL_COMMIT_SHA` to the manual workflow. The checked-in
-selection remains the one-run preview described above.
-
-## Verification
-
-```sh
-pnpm -C packages/transcripts-viewer-backend test
-pnpm -C packages/transcripts-viewer-frontend test
-python3 -m unittest discover -s scripts/static-viewer -v
-```
-
-Static export tests exercise real API summaries/sample shapes and reconstruct
-source bytes from ranged and whole-file responses, including repeated prompts,
-Unicode, CRLF, blank lines and incomplete records. Existing renderer tests compare
-displayed lines with the original transcript. Static transport tests cover missing
-files, cancellation and the absence of SSE/retry loops. Browser acceptance should
-also open a run, fork, T sample, transcript, code file and restored deep link from
-the built static site; check network requests for the base prefix, pinned HF
-URLs and no runtime `/api` server requests.

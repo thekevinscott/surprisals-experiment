@@ -3,8 +3,8 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  base: process.env.VIEWER_BASE || '/',
   plugins: [vue()],
-  base: process.env.VIEWER_BASE ?? '/',
   server: {
     host: '0.0.0.0',
     allowedHosts: ['duncan', 'duncan.tail790bbc.ts.net'],

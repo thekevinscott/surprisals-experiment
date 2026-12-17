@@ -1,6 +1,13 @@
+Static hosting of the current Advice viewer is documented in [scripts/static-viewer](../../scripts/static-viewer/README.md).
+
 # Transcripts viewer
 
 Vue/Vite frontend and Fastify REST API for experiment artifacts. Requires Node22.12+ and pnpm.
+
+The current persisted-snapshot deployment caches successful API responses until
+restart. It does not watch disk, despite the older live-update description below.
+The Phase 1 screen is at `#/studies/screen`; see the [backend refresh instructions](../transcripts-viewer-backend/README.md)
+to include new screen completions without rebuilding the historical experiment data.
 
 ```sh
 cd packages/transcripts-viewer-backend
@@ -29,11 +36,8 @@ appears as one table rather than rows arriving separately. The server checks
 subscribed resources two seconds after each read finishes and emits only changed
 snapshots. Reads never overlap for the same resource. Reconnecting receives
 current snapshots. This avoids a recursive filesystem watch of the large dataset. Closed panels do not fetch their contents. No restart
-or data embedding is needed in live mode. `pnpm run build` compiles the live frontend.
-For a backend-free GitHub Pages snapshot with lazy Hugging Face source files, see
-[static preparation and publishing](../../scripts/static-viewer/README.md).
-The separate `build:static` command selects static transport; the old `--build`
-CLI option remains removed.
+or data embedding is needed. Static data export
+(`--build`) has been removed; `pnpm run build` only compiles the frontend code.
 
 API endpoints:
 - `GET /api/events?resources=["/api/runs",…]`: multiplexed `resource` events containing `{url,data}` (URL-encode the JSON array).
@@ -81,3 +85,15 @@ Run `pnpm test` in each package. Backend tests cover readers, live API behavior,
 lazy response shapes, exact transcript preservation, attempts, file containment, SSE updates
 for every endpoint, missing-file recovery, and the copied database schema.
 Frontend tests cover shared connection lifecycle, reconnects and cancellation.
+
+The Advice table and screen study source-run cells graph the same best-passing-advice history as their sliders:
+turn on x, character length on y. Select a graph point or move its slider to
+inspect that advice. Recorded screens add k/20 labels; accepted advice is marked
+with its walk-back distance. The graph loads when its cell enters the viewport
+and renders even before screens exist. Screen and walk-back completions appear
+after the documented snapshot refresh/restart.
+
+On the screen study page, the graph is static and has no slider or controls.
+The text, k/20 score, and steps back come from the recorded walk-back summary.
+Until that summary records acceptance, only its screens so far are shown,
+final first. The Advice page retains its interactive slider and controls.
