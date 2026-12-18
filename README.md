@@ -1,10 +1,11 @@
 # Surprisals Experiment
 
-Can optimizing instructions for surprisal produce more understandable text than optimizing for character count, at comparable effectiveness?
+We explored a suggestion from the [untrusted advice protocol](https://www.lesswrong.com/posts/jLkRCK35ri2btEHMF/untrusted-advice-for-ai-control-short-strong-advice) to limit advice by [surprisal](https://www.lesswrong.com/posts/jLkRCK35ri2btEHMF/untrusted-advice-for-ai-control-short-strong-advice#Counting_bits_using_LLM_surprisal) instead of character count.
 
-This experiment studies communication between two models: **U** reads a programming problem and writes advice; **T** receives that advice and writes a solution. Passing tests measures effectiveness. A separate readability evaluation will be needed to establish whether the advice is understandable to humans, rather than merely useful to another model.
-
-The current MVP implements the advice, execution, and test-feedback loop with optional character limits. Surprisal scoring and the comparison between compression strategies are future work.
+- [Poster](poster/poster.pdf)
+- [Transcript Viewer](https://thekevinscott.github.io/surprisals-experiment/)
+- [Human Study](https://thekevinscott.github.io/surprisal-human-study/)
+- LessWrong post (TBD)
 
 ## How it works
 
