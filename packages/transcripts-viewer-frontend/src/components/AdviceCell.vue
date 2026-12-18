@@ -9,7 +9,7 @@ import Dialog from 'primevue/dialog'
 import AdviceScrubber from './AdviceScrubber.vue'
 import {queryJson} from '../utils/query-json.js'
 const props = defineProps({staticGraph:Boolean, acceptedIds:Array, sharedHeight:Number, hidePopout:Boolean, initialHistory:Array, initialMaxValue:Number, initialScreening:Object, initialSelected:{type:Number,default:0}, runId:String, turn:Number, totalTurns:Number, score:Number, content:String, label:String, surprisal:Boolean, tokens:Array, transcripts:Array, turnId:String, samples:Array})
-const emit = defineEmits(['height'])
+const emit = defineEmits(['height', 'hover'])
 const bodyHeight = computed(() => Math.max(tallest.value ?? 0, props.sharedHeight ?? 0) || null)
 const cellElement = ref(null), maxValue = ref(props.initialMaxValue ?? 0), screening = ref(props.initialScreening ?? null)
 const popoutOpen = ref(false), trajectoryOpen = ref(true), hoveredPoint = ref(null)
@@ -17,6 +17,7 @@ const selected = ref(props.initialSelected), history = ref(props.initialHistory 
 const contentElement = ref(null)
 const measurement = ref(null), tallest = ref(null), solutionsOpen = ref(false)
 watch(tallest, value => emit('height', value ?? 0))
+watch(hoveredPoint, i => emit('hover', i == null ? null : history.value[i]))
 let pending, controller
 watch(() => props.runId, () => {
   controller?.abort(); pending = null; history.value = null; selected.value = 0; tallest.value = null; error.value = ''; screening.value = null; maxValue.value = 0
