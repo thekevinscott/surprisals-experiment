@@ -1,6 +1,8 @@
 <script setup>
+import {ref} from 'vue'
 import AdviceCell from '../../components/AdviceCell.vue'
 defineProps({run: Object})
+const hovered = ref(null)
 </script>
 <template>
   <section class="screen-run" :id="`screen-run-${run.id}`" :data-run="run.id">
@@ -18,11 +20,11 @@ defineProps({run: Object})
         </template>
       </div>
     </header>
-    <AdviceCell class="screen-advice" static-graph :surprisal="run.arm === 'surprisal'" :accepted-ids="run.accepted_ids" :run-id="run.id" :turn="0" :total-turns="run.total_turns" :label="`${run.id} advice turn`" />
+    <AdviceCell class="screen-advice" static-graph :surprisal="run.arm === 'surprisal'" :accepted-ids="run.accepted_ids" :run-id="run.id" :turn="0" :total-turns="run.total_turns" :label="`${run.id} advice turn`" @hover="hovered = $event" />
     <template v-if="run.walkbacks?.length">
       <template v-for="walkback in run.walkbacks" :key="walkback.id">
         <article v-if="walkback.accepted" class="screen-ended" :data-summary="walkback.id" :data-advice="walkback.accepted.advice_id">
-          <pre class="accepted-content">{{ walkback.accepted.content }}</pre>
+          <pre class="accepted-content">{{ hovered?.content ?? walkback.accepted.content }}</pre>
         </article>
         <template v-else>
           <article v-for="(screen, position) in walkback.history" :key="position" class="screen-cell" :data-advice="screen.advice_id">
